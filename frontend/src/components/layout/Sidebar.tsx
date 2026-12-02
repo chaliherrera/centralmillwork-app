@@ -35,7 +35,7 @@ const NAV_ITEMS: NavItem[] = [
   // abren el cronograma de cada proyecto desde los links "Ver el plan" de su escritorio
   // (la ruta /schedule sigue habilitada para ellos en App.tsx — solo se ocultó del menú).
   { to: '/schedule',       label: 'Journey',            icon: RouteIcon,       roles: ['ADMIN'] },
-  { to: '/proyectos',      label: 'Proyectos',          icon: FolderOpen,      roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','SHOP_MANAGER','VIEWER'] },
+  { to: '/proyectos',      label: 'Proyectos',          icon: FolderOpen,      roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','SHOP_MANAGER','ENGINEERING','VIEWER'] },
   { to: '/informes',       label: 'Informes',           icon: FileText,        roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','SHOP_MANAGER','VIEWER'] },
   { to: '/estimados',      label: 'Estimados',          icon: FileSignature,   roles: ['ADMIN','PROJECT_MANAGEMENT','ESTIMADOS'] },
   { to: '/ingenieria',     label: 'Ingeniería',         icon: DraftingCompass, roles: ['ADMIN','ENGINEERING','PROJECT_MANAGEMENT','SCHEDULER'] },
@@ -45,7 +45,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/logistica',      label: 'Logística',          icon: Send,            roles: ['ADMIN','LOGISTICA','PROJECT_MANAGEMENT','SCHEDULER'] },
   { to: '/field',          label: 'Campo',              icon: Ruler,           roles: ['ADMIN','FIELD','ENGINEERING','PROJECT_MANAGEMENT','SCHEDULER'] },
   { to: '/ordenes-compra', label: 'Órdenes de Compra',  icon: ShoppingCart,    roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','PRODUCTION','CONTABILIDAD','VIEWER'] },
-  { to: '/materiales',     label: 'Materiales MTO',     icon: Package,         roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','PRODUCTION','VIEWER'] },
+  { to: '/materiales',     label: 'Materiales MTO',     icon: Package,         roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','PRODUCTION','ENGINEERING','VIEWER'] },
   { to: '/mtos',           label: 'Control MTOs',       icon: Layers,          roles: ['ADMIN','PROCUREMENT','VIEWER'] },
   { to: '/recepciones',    label: 'Recepciones',        icon: Truck,           roles: ['ADMIN','PROCUREMENT','PRODUCTION','SHOP_MANAGER','VIEWER'] },
   { to: '/proveedores',    label: 'Proveedores',        icon: Users,           roles: ['ADMIN','PROCUREMENT','VIEWER'] },
