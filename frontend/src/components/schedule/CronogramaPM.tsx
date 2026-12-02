@@ -5,7 +5,7 @@
 // resumen + lista + Gantt de SOLO LECTURA. La edición (inspector) y el drag llegan
 // en etapas B/C. El % de avance es SIEMPRE el real calculado (nunca tecleado).
 // ─────────────────────────────────────────────────────────────────────────────
-import { useEffect, useLayoutEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react'
+import { useEffect, useMemo, useRef, useState, type PointerEvent as RPE } from 'react'
 import { Search, Plus, Loader2, Trash2, Pin, PinOff, MoreHorizontal, Flag, CalendarClock, X, Package, FlaskConical, Wrench, Wallet, ChevronDown, Printer, Lock, LockOpen, Wand2, Send, ClipboardList, CheckCircle2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { ingenieriaService, type IngProyecto, type IngTarea, type IngPlan, type IngTareaPlan, type InstalacionDetalle } from '@/services/ingenieria'
@@ -85,15 +85,6 @@ export default function CronogramaPM({ proyectos, all, plan, planLoading, sel, s
   const [rowBusy, setRowBusy] = useState(false)
 
   const scrollRef = useRef<HTMLDivElement>(null)
-  const [gridH, setGridH] = useState(520)
-  // Mide el alto disponible del Gantt para calcular el alto de fila adaptativo.
-  useLayoutEffect(() => {
-    const el = scrollRef.current
-    if (!el) return
-    const ro = new ResizeObserver((ents) => { const h = ents[0]?.contentRect.height; if (h) setGridH(h) })
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [])
 
   const tareas = plan?.tareas ?? []
   const buscando = query.trim().length > 0
@@ -109,18 +100,15 @@ export default function CronogramaPM({ proyectos, all, plan, planLoading, sel, s
     return out
   }, [tareas, buscando, q])
 
-  const nFases = fases.length
   const nTareas = fases.reduce((a, f) => a + f.tareas.length, 0)
 
-  // ── Alto de fila adaptativo: 15–18 tareas sin scroll vertical ──
+  // ── Alto de fila fijo y cómodo: SIEMPRE se ven inicio–fin · duración.
+  //    Si hay muchas tareas, la lista scrollea en vertical (columna de
+  //    tareas + Gantt juntos, dentro de .cpm-scroll). ──
   const PH_H = 30
-  const RH = useMemo(() => {
-    if (nTareas === 0) return 40
-    const disp = Math.floor((gridH - 44 - nFases * PH_H - 2) / nTareas)
-    return Math.max(28, Math.min(disp, 48))
-  }, [gridH, nFases, nTareas])
+  const RH = 46
   const barH = Math.round(RH * 0.58)
-  const dosLineas = RH >= 46
+  const dosLineas = true
 
   // ── Geometría temporal (día a día, en px) ──
   const px = PX[zoom]
