@@ -322,10 +322,14 @@ export default function CronogramaPM({ proyectos, all, plan, planLoading, sel, s
   // oculta la interfaz interactiva (toolbar, inspector, menú) vía @media print.
   function imprimir() {
     setMenuOpen(false); setSelId(null); setModOpen(true)
+    // El scheduler pidió la impresión en escala SEMANAL (fechas + flechas). Forzamos
+    // 'semana' para el snapshot y restauramos el zoom que tenía al terminar/cancelar.
+    const zoomPrev = zoom
+    setZoom('semana')
     document.body.classList.add('cpm-printing')
-    const cleanup = () => { document.body.classList.remove('cpm-printing'); window.removeEventListener('afterprint', cleanup) }
+    const cleanup = () => { document.body.classList.remove('cpm-printing'); setZoom(zoomPrev); window.removeEventListener('afterprint', cleanup) }
     window.addEventListener('afterprint', cleanup)
-    setTimeout(() => window.print(), 120)
+    setTimeout(() => window.print(), 300)
   }
 
   // Scroll a "hoy" al montar / cambiar zoom
@@ -591,6 +595,15 @@ export default function CronogramaPM({ proyectos, all, plan, planLoading, sel, s
                       seleccionada resalta las suyas en azul */}
                   {plan && plan.aristas.length > 0 && (
                     <svg className="cpm-deps" width={geo?.width ?? 0} height={rows.bodyH}>
+                      <defs>
+                        {/* Punta de flecha: gris para las normales, azul para las de la tarea seleccionada. */}
+                        <marker id="cpm-arrow" markerWidth="7" markerHeight="7" refX="6" refY="3.5" orient="auto" markerUnits="userSpaceOnUse">
+                          <path d="M0,0 L7,3.5 L0,7 Z" fill="#7b7b82" />
+                        </marker>
+                        <marker id="cpm-arrow-hot" markerWidth="8" markerHeight="8" refX="6.5" refY="4" orient="auto" markerUnits="userSpaceOnUse">
+                          <path d="M0,0 L8,4 L0,8 Z" fill="#0a6cdf" />
+                        </marker>
+                      </defs>
                       {plan.aristas.map((a, i) => {
                         const pre = tareas.find((t) => t.id === a.depende_de_id), suc = tareas.find((t) => t.id === a.tarea_id)
                         if (!pre || !suc) return null
@@ -600,7 +613,7 @@ export default function CronogramaPM({ proyectos, all, plan, planLoading, sel, s
                         const x1 = gp.x + gp.w, y1 = yp + RH / 2, x2 = gs.x, y2 = ys + RH / 2
                         const mx = Math.max(x1 + 8, x2 - 10)
                         const hot = selId != null && (a.tarea_id === selId || a.depende_de_id === selId)
-                        return <path key={i} d={`M ${x1} ${y1} L ${mx} ${y1} L ${mx} ${y2} L ${x2} ${y2}`} fill="none" stroke={hot ? '#0a6cdf' : '#c7c7cc'} strokeWidth={hot ? 2 : 1} opacity={hot ? 0.95 : 0.5} />
+                        return <path key={i} d={`M ${x1} ${y1} L ${mx} ${y1} L ${mx} ${y2} L ${x2} ${y2}`} fill="none" stroke={hot ? '#0a6cdf' : '#7b7b82'} strokeWidth={hot ? 2.5 : 1.5} opacity={hot ? 1 : 0.9} markerEnd={hot ? 'url(#cpm-arrow-hot)' : 'url(#cpm-arrow)'} />
                       })}
                     </svg>
                   )}
