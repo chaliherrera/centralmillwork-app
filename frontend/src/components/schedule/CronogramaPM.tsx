@@ -873,11 +873,11 @@ function Inspector({ t, tareas, engineers, predecesoras, onRefresh, onClose, goT
 // ── Estilos (tokens del handoff) ──
 const CSS = `
 .cpm-root{--bg:#f5f5f7;--surf:#fff;--ctrl:#f2f2f5;--ctrl2:#e9e9ee;--tx:#1d1d1f;--tx2:#6e6e73;--tx3:#8e8e93;--div:#e5e5ea;--acc:#0a6cdf;--acc-bg:#e8f0fc;--sel:#eef4fd;
-  display:flex;flex-direction:column;gap:14px;height:calc(100vh - 220px);min-height:560px;
+  display:flex;flex-direction:column;gap:10px;height:calc(100vh - 182px);min-height:560px;
   font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:-0.01em;color:var(--tx);font-variant-numeric:tabular-nums;}
 .cpm-root *{box-sizing:border-box;}
 /* cabecera */
-.cpm-head{flex:none;display:flex;flex-wrap:wrap;align-items:flex-start;gap:16px 24px;}
+.cpm-head{flex:none;display:flex;flex-wrap:wrap;align-items:center;gap:8px 24px;}
 .cpm-head-left{min-width:0;}
 .cpm-title-row{display:flex;align-items:center;gap:8px;}
 /* selector de proyecto: aspecto de título PERO claramente interactivo (chip + chevron) */

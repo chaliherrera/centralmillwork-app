@@ -95,27 +95,31 @@ export default function IngenieriaPlan({ embedded, initialProyecto, initialMode 
   if (loading) return <div className="py-20 text-center text-stone-400">Cargando plan de Ingeniería…</div>
 
   return (
-    <div className={`w-full px-1 space-y-5 ${embedded ? '' : 'py-6'}`}>
-      {/* Header */}
-      <div className="flex items-center gap-3 flex-wrap">
-        {!embedded && <div className="w-11 h-11 rounded-2xl bg-forest-50 flex items-center justify-center"><Gauge className="text-forest-600" size={22} /></div>}
-        {!embedded && <div>
-          <h1 className="text-xl font-bold text-stone-900">Plan de Ingeniería</h1>
-          <p className="text-sm text-stone-500">La estructura del Master.Sched: cada proyecto agrupa sus tareas, con su responsable.</p>
-        </div>}
-        <div className="ml-auto flex gap-5 text-center">
-          <Stat icon={<Layers size={15} />} n={resumen?.proyectos ?? 0} l="proyectos" />
-          <Stat icon={<ClipboardList size={15} />} n={resumen?.tareas ?? 0} l="tareas" />
-          <Stat icon={<Users size={15} />} n={resumen?.ingenieros ?? 0} l="ingenieros" />
+    <div className={`w-full px-1 space-y-4 ${embedded ? '' : 'py-6'}`}>
+      {/* Header: título solo fuera del Scheduler (embebido = ya tiene el título del Scheduler arriba) */}
+      {!embedded && (
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-forest-50 flex items-center justify-center"><Gauge className="text-forest-600" size={22} /></div>
+          <div>
+            <h1 className="text-xl font-bold text-stone-900">Plan de Ingeniería</h1>
+            <p className="text-sm text-stone-500">La estructura del Master.Sched: cada proyecto agrupa sus tareas, con su responsable.</p>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* Toggle de vista */}
+      {/* Toggle de vista + stats en UNA sola línea (vistas a la izquierda, totales a la derecha) */}
+      <div className="flex items-center gap-3 flex-wrap">
       <div className="inline-flex rounded-xl border border-stone-200 bg-white p-1 text-sm">
         <button onClick={() => setMode('disponibilidad')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'disponibilidad' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Activity size={15} /> Disponibilidad</button>
         <button onClick={() => setMode('proyecto')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'proyecto' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><FolderKanban size={15} /> Por proyecto</button>
         <button onClick={() => setMode('carga')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'carga' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Gauge size={15} /> Carga por ingeniero</button>
         <button onClick={() => setMode('etapas')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'etapas' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Layers size={15} /> Lookahead</button>
+      </div>
+        <div className="ml-auto flex gap-5 text-center">
+          <Stat icon={<Layers size={15} />} n={resumen?.proyectos ?? 0} l="proyectos" />
+          <Stat icon={<ClipboardList size={15} />} n={resumen?.tareas ?? 0} l="tareas" />
+          <Stat icon={<Users size={15} />} n={resumen?.ingenieros ?? 0} l="ingenieros" />
+        </div>
       </div>
 
       {mode === 'disponibilidad'
