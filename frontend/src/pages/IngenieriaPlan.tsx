@@ -1,5 +1,5 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Users, Layers, ClipboardList, Plus, X, Loader2, Trash2, Gauge, Check, FolderKanban, Activity, AlertTriangle, Wallet, Lock, LockOpen, FlaskConical, Package, Wrench, CalendarClock, ChevronUp, ChevronDown, GripVertical, Split, MoreHorizontal, Flag, Pin } from 'lucide-react'
+import { Users, Layers, ClipboardList, Plus, X, Loader2, Trash2, Gauge, Check, FolderKanban, Activity, AlertTriangle, Wallet, Lock, LockOpen, FlaskConical, Package, Wrench, CalendarClock, ChevronUp, ChevronDown, GripVertical, Split, MoreHorizontal, Flag, Pin, BarChart3 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { ingenieriaService, type IngProyecto, type IngTarea, type TareaInput, type IngPlan, type IngTareaPlan, type IngArista, type IngCarga, type IngTareaCelda, type InstalacionDetalle } from '@/services/ingenieria'
 import MapaEtapas from '@/components/modules/ingenieria/MapaEtapas'
@@ -52,11 +52,11 @@ const cellApple = (n: number, uno = 1, dos = 2): { bg: string; txt: string } => 
   return { bg: '#fde4e4', txt: '#c4262c' }
 }
 
-export default function IngenieriaPlan({ embedded, initialProyecto, initialMode }: { embedded?: boolean; initialProyecto?: string; initialMode?: 'disponibilidad' | 'proyecto' | 'carga' | 'etapas' }) {
+export default function IngenieriaPlan({ embedded, initialProyecto, initialMode }: { embedded?: boolean; initialProyecto?: string; initialMode?: 'disponibilidad' | 'proyecto' | 'carga' | 'indicadores' | 'etapas' }) {
   const [resumen, setResumen] = useState<{ tareas: number; proyectos: number; ingenieros: number } | null>(null)
   const [proyectos, setProyectos] = useState<IngProyecto[]>([])
   const [all, setAll] = useState<IngTarea[]>([])
-  const [mode, setMode] = useState<'disponibilidad' | 'proyecto' | 'carga' | 'etapas'>(initialMode ?? 'disponibilidad')
+  const [mode, setMode] = useState<'disponibilidad' | 'proyecto' | 'carga' | 'indicadores' | 'etapas'>(initialMode ?? 'disponibilidad')
   const [selProj, setSelProj] = useState<string>(initialProyecto ?? '')
   const [selEng, setSelEng] = useState<string>('')
   const [loading, setLoading] = useState(true)
@@ -113,6 +113,7 @@ export default function IngenieriaPlan({ embedded, initialProyecto, initialMode 
         <button onClick={() => setMode('disponibilidad')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'disponibilidad' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Activity size={15} /> Disponibilidad</button>
         <button onClick={() => setMode('proyecto')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'proyecto' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><FolderKanban size={15} /> Por proyecto</button>
         <button onClick={() => setMode('carga')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'carga' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Gauge size={15} /> Carga por ingeniero</button>
+        <button onClick={() => setMode('indicadores')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'indicadores' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><BarChart3 size={15} /> Indicadores</button>
         <button onClick={() => setMode('etapas')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'etapas' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Layers size={15} /> Lookahead</button>
       </div>
         <div className="ml-auto flex gap-5 text-center">
@@ -128,6 +129,8 @@ export default function IngenieriaPlan({ embedded, initialProyecto, initialMode 
           ? (USA_CRONO_NUEVO
               ? <CronogramaPM proyectos={proyectos} all={all} plan={plan} planLoading={planLoading} sel={selProj} setSel={setSelProj} onEdit={setEdit} onRefresh={loadPlan} />
               : <VistaProyecto proyectos={proyectos} all={all} plan={plan} planLoading={planLoading} sel={selProj} setSel={setSelProj} onEdit={setEdit} onRefresh={loadPlan} />)
+          : mode === 'indicadores'
+            ? <VistaIndicadores all={all} proyectos={proyectos} onOpenProyecto={(ext) => { setSelProj(ext); setMode('proyecto') }} />
           : mode === 'etapas'
             ? <MapaEtapas />
             : <VistaCarga all={all} proyectos={proyectos} selEng={selEng} setSelEng={setSelEng} onEdit={setEdit} />}
@@ -943,6 +946,104 @@ function InstalacionPanel({ det, busy, proyecto, onClose }: { det: InstalacionDe
     </div>
   )
 }
+// ── Vista INDICADORES: foto de un vistazo — proyectos activos por ingeniero ──
+// Una fila por ingeniero, ordenada por carga (pico semanal). Todo se deriva de las
+// tareas ya cargadas (sin backend). "Activo/abierto" = tarea NO terminada (estado ≠
+// hecha/na). Los chips de proyecto abren ese proyecto en el plan.
+function VistaIndicadores({ all, proyectos, onOpenProyecto }: { all: IngTarea[]; proyectos: IngProyecto[]; onOpenProyecto: (ext: string) => void }) {
+  const projColor = useMemo(() => { const m = new Map<string, string>(); proyectos.forEach((p, i) => m.set(p.proyecto_ext, PAL[i % PAL.length])); return m }, [proyectos])
+  const todayIso = useMemo(() => { const t = new Date(); t.setHours(0, 0, 0, 0); return t.toISOString().slice(0, 10) }, [])
+
+  const filas = useMemo(() => {
+    const abierta = (t: IngTarea) => !!t.asignado_nombre && t.estado !== 'hecha' && t.estado !== 'na'
+    const byEng = new Map<string, IngTarea[]>()
+    for (const t of all) { if (!abierta(t)) continue; const k = t.asignado_nombre!; if (!byEng.has(k)) byEng.set(k, []); byEng.get(k)!.push(t) }
+    return [...byEng.entries()].map(([nombre, tareas]) => {
+      // Proyectos activos (distintos), ordenados por código
+      const proys = [...new Set(tareas.map((t) => t.proyecto_ext).filter(Boolean) as string[])].sort()
+      // Pico de carga: máximo de tareas (con fechas) solapadas en una misma semana
+      const conFechas = tareas.filter((t) => t.fecha_inicio && t.fecha_fin)
+      let pico = 0
+      if (conFechas.length) {
+        let min = d(conFechas[0].fecha_inicio!), max = d(conFechas[0].fecha_fin!)
+        for (const t of conFechas) { const a = d(t.fecha_inicio!), b = d(t.fecha_fin!); if (a < min) min = a; if (b > max) max = b }
+        const w0 = mondayOf(min), nW = Math.ceil((max.getTime() - w0.getTime()) / (7 * DAY)) + 1
+        for (let w = 0; w < nW; w++) { const wk = w0.getTime() + w * 7 * DAY; const c = conFechas.filter((t) => d(t.fecha_inicio!).getTime() <= wk + 6 * DAY && d(t.fecha_fin!).getTime() >= wk).length; if (c > pico) pico = c }
+      }
+      // Próxima entrega: el fin más cercano que todavía no venció (si no, el más cercano)
+      const fins = (tareas.map((t) => t.fecha_fin).filter(Boolean) as string[]).sort()
+      const prox = fins.find((f) => f >= todayIso) ?? fins[0] ?? null
+      const vencidas = fins.filter((f) => f < todayIso).length
+      return { nombre, proys, nTareas: tareas.length, pico, prox, vencidas }
+    }).sort((a, b) => b.pico - a.pico || b.nTareas - a.nTareas || a.nombre.localeCompare(b.nombre))
+  }, [all, todayIso])
+
+  const totProy = useMemo(() => new Set(filas.flatMap((f) => f.proys)).size, [filas])
+
+  if (!filas.length) return (
+    <div className="lk-root"><style>{SCHED_CSS}</style>
+      <div className="lk-card p-10 text-center text-stone-400 text-sm">No hay tareas activas asignadas a ingenieros.</div>
+    </div>
+  )
+
+  return (
+    <div className="lk-root space-y-3">
+      <style>{SCHED_CSS}</style>
+      <div className="text-sm text-stone-500">
+        <b className="text-stone-800">{filas.length}</b> ingenieros · <b className="text-stone-800">{totProy}</b> proyectos activos · ordenado por carga (más cargado arriba)
+      </div>
+      <div className="lk-card overflow-x-auto">
+        <table className="w-full text-sm" style={{ borderCollapse: 'collapse' }}>
+          <thead>
+            <tr className="text-left text-[11px] uppercase tracking-wider text-stone-400">
+              <th className="font-semibold px-4 py-2.5">Ingeniero</th>
+              <th className="font-semibold px-4 py-2.5">Proyectos activos</th>
+              <th className="font-semibold px-4 py-2.5 text-center whitespace-nowrap">Tareas abiertas</th>
+              <th className="font-semibold px-4 py-2.5 text-center whitespace-nowrap">Pico de carga</th>
+              <th className="font-semibold px-4 py-2.5 whitespace-nowrap">Próxima entrega</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f) => {
+              const sem = cellApple(f.pico, 2, 4)  // semáforo: 1-2 ok, 3-4 ámbar, 5+ rojo
+              return (
+                <tr key={f.nombre} className="border-t border-stone-100 align-middle">
+                  <td className="px-4 py-3 font-semibold text-stone-900 whitespace-nowrap">{f.nombre}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-stone-400 font-semibold tabular-nums mr-1">{f.proys.length}</span>
+                      {f.proys.map((p) => (
+                        <button key={p} onClick={() => onOpenProyecto(p)} title={`Abrir ${p} en el plan`}
+                          className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium hover:brightness-95 transition"
+                          style={{ background: (projColor.get(p) ?? '#6b7280') + '1a', color: projColor.get(p) ?? '#374151' }}>
+                          {p}
+                        </button>
+                      ))}
+                      {!f.proys.length && <span className="text-stone-300">—</span>}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-center tabular-nums">
+                    <span className="font-semibold text-stone-800">{f.nTareas}</span>
+                    {f.vencidas > 0 && <span className="text-red-600 text-xs ml-1.5 whitespace-nowrap">· {f.vencidas} vencida{f.vencidas === 1 ? '' : 's'}</span>}
+                  </td>
+                  <td className="px-4 py-3 text-center">
+                    {f.pico > 0
+                      ? <span className="inline-block rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums" style={{ background: sem.bg, color: sem.txt }}>{f.pico} <span className="font-normal">/sem</span></span>
+                      : <span className="text-stone-300">—</span>}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                    <span className={f.prox && f.prox < todayIso ? 'text-red-600 font-semibold' : 'text-stone-700'}>{fmtD(f.prox)}</span>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 // ── Vista SECUNDARIA: carga por ingeniero (agenda Gantt) ──
 function VistaCarga({ all, proyectos, selEng, setSelEng, onEdit }: { all: IngTarea[]; proyectos: IngProyecto[]; selEng: string; setSelEng: (s: string) => void; onEdit: (t: IngTarea) => void }) {
   const projColor = useMemo(() => { const m = new Map<string, string>(); proyectos.forEach((p, i) => m.set(p.proyecto_ext, PAL[i % PAL.length])); return m }, [proyectos])
