@@ -765,6 +765,14 @@ function Inspector({ t, tareas, engineers, predecesoras, onRefresh, onClose, goT
   }
   const setAlloc = (n: number) => save(() => ingenieriaService.actualizarTarea(t.id, { allocation_pct: Math.max(0, Math.min(100, n)) / 100 }))
   const setDur = (n: number) => save(() => ingenieriaService.actualizarTarea(t.id, { dur_dias: Math.max(0, n) }))
+  // Avance MANUAL: el Scheduler lo mide reuniéndose con los ingenieros. Solo para tareas
+  // de diseño/ingeniería; las de Compras/Instalación/Long-leads se calculan solas (y 'hecha'
+  // = 100% real, 'na' = s/d). El % manual alimenta el avance del proyecto pero NO completa la
+  // tarea: el estado 'hecha' sigue siendo la verdad del ingeniero.
+  const AUTO_AVANCE = ['material_proc', 'installation', 'long_leads']
+  const avanceManual = t.estado !== 'hecha' && t.estado !== 'na' && !AUTO_AVANCE.includes(t.tipo_clave ?? '')
+  const ava = Math.round((t.avance_pct ?? 0) * 100)
+  const setAva = (n: number) => save(() => ingenieriaService.actualizarTarea(t.id, { avance_pct: Math.max(0, Math.min(100, n)) / 100 }))
   // Predecesoras estilo MS Project ("5FF+2d, 3SS"): tipos FS/SS/FF/SF + desfases.
   async function savePred() {
     if (predTxt.trim() === (t.predecesores_txt ?? '')) return
@@ -794,7 +802,23 @@ function Inspector({ t, tareas, engineers, predecesoras, onRefresh, onClose, goT
           <span key={k} className={t.estado === k ? 'on' : ''}>{l}</span>
         ))}
       </div>
-      <div className="cpm-insp-hint">Estado: lo reporta el ingeniero desde su escritorio{t.estado === 'na' ? ' · (N/A)' : ''}. Avance real: {Math.round((t.avance_pct ?? 0) * 100)}%.</div>
+      <div className="cpm-insp-hint">Estado: lo reporta el ingeniero desde su escritorio{t.estado === 'na' ? ' · (N/A)' : ''}.</div>
+
+      {/* AVANCE — editable a mano SOLO en tareas de diseño/ingeniería (las automáticas van read-only) */}
+      {avanceManual ? (
+        <>
+          <div className="cpm-insp-section">Avance · lo mide el Scheduler</div>
+          <div className="cpm-insp-group">
+            <div className="cpm-insp-row"><span>Avance real</span>
+              <span className="cpm-step"><button disabled={busy || ava <= 0} onClick={() => setAva(ava - 10)}>−</button><b>{ava}%</b><button disabled={busy || ava >= 100} onClick={() => setAva(ava + 10)}>+</button></span>
+            </div>
+            <div className="cpm-insp-row"><span className="cpm-insp-prog"><i style={{ width: `${ava}%` }} /></span></div>
+          </div>
+          <div className="cpm-insp-hint">Tu estimación de progreso. Alimenta el avance del proyecto; no marca la tarea como “hecha” (eso lo hace el ingeniero).</div>
+        </>
+      ) : (
+        <div className="cpm-insp-hint">Avance: {t.estado === 'na' ? 's/d' : `${Math.round((t.avance_pct ?? 0) * 100)}%`} · se calcula solo.</div>
+      )}
 
       <div className="cpm-insp-section">Asignación</div>
       <div className="cpm-insp-group">
@@ -1006,6 +1030,8 @@ const CSS = `
 .cpm-step button{width:24px;height:24px;border:none;border-radius:7px;background:var(--ctrl2);color:var(--tx);font-size:15px;line-height:1;cursor:pointer;}
 .cpm-step button:disabled{opacity:.4;cursor:default;}
 .cpm-step b{font-size:14px;font-weight:600;color:var(--tx);min-width:58px;text-align:center;}
+.cpm-insp-prog{flex:1;height:6px;border-radius:999px;background:var(--ctrl2);overflow:hidden;}
+.cpm-insp-prog i{display:block;height:100%;background:var(--acc);border-radius:999px;transition:width .15s;}
 .cpm-insp-datewrap{display:inline-flex;align-items:center;gap:6px;}
 .cpm-insp-date{border:none;background:var(--ctrl2);border-radius:7px;padding:4px 8px;font-size:13px;color:var(--tx);font-family:inherit;}
 .cpm-pinic{color:#e8860c;vertical-align:-1px;}

@@ -221,6 +221,7 @@ const tareaSchema = z.object({
   fecha_fin: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   estado: z.enum(['pendiente', 'en_curso', 'hecha', 'na']).optional(),
   comentario: z.string().max(1000).nullish(),
+  avance_pct: z.number().min(0).max(1).nullish(),  // % manual del Scheduler (0..1) para tareas de diseño
 })
 
 export async function crearTareaHandler(req: Request, res: Response, next: NextFunction) {

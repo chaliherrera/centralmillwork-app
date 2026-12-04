@@ -412,10 +412,14 @@ export async function getPlanProyecto(runner: QueryRunner, proyectoExt: string):
     predsPorTarea.get(d.tarea_id)!.push({ depende_de_id: d.depende_de_id, tipo: normalizarTipoDep(d.tipo), lag: d.lag_dias })
   }
   const txtDe = (id: number) => formatearPredecesores(predsPorTarea.get(id) ?? [], filaPorId)
-  // Avance efectivo (0..1), SIEMPRE REAL (nunca tipeado a mano):
+  // Avance efectivo (0..1):
   //  · 'hecha' = 100%, 'na' = s/d. material_proc = recibidos/total (Compras). installation
-  //    = instalados/total (Campo). long_leads = 100% si ya hay 1ª OC.
-  //  · Diseño / resto = BINARIO por estado: 0% hasta que el ingeniero la completa (→ 100%).
+  //    = instalados/total (Campo). long_leads = 100% si ya hay 1ª OC. Estos son AUTO (señal
+  //    real, no se tipean a mano) y mandan por sobre cualquier % manual.
+  //  · Diseño / resto: el Scheduler puede fijar un % MANUAL (avance_pct, 0..1) — se reúne con
+  //    los ingenieros y mide el progreso. Si lo cargó, manda ese (auto:false). Si no, binario:
+  //    0% hasta que el ingeniero marca la tarea 'hecha' (→ 100%). El 100% manual NO completa la
+  //    tarea: "hecha" sigue siendo la verdad del ingeniero (el estado es solo-lectura para el PM).
   const avanceDe = (t: typeof tareas[number]): { pct: number | null; auto: boolean } => {
     if (t.estado === 'na') return { pct: null, auto: true }
     if (t.estado === 'hecha') return { pct: 1, auto: true }
@@ -423,6 +427,7 @@ export async function getPlanProyecto(runner: QueryRunner, proyectoExt: string):
     if (k === 'material_proc' && compras.hay && compras.n_materiales > 0) return { pct: compras.pct_disponible, auto: true }
     if (k === 'installation' && instalacion.hay && instalacion.total > 0) return { pct: instalacion.pct, auto: true }
     if (k === 'long_leads' && compras.hay) return { pct: compras.fecha_primera_oc ? 1 : 0, auto: true }
+    if (t.avance_pct != null) return { pct: Math.max(0, Math.min(1, t.avance_pct)), auto: false }
     return { pct: 0, auto: true }
   }
   const extra = (t: typeof tareas[number]) => {
