@@ -10,7 +10,9 @@ const router = Router()
 
 const SCHEDULE_READ = requireRole(
   'ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'ESTIMADOS', 'PROCUREMENT', 'PRODUCTION',
-  'SHOP_MANAGER', 'ENGINEERING', 'CONTABILIDAD', 'LOGISTICA', 'VIEWER'
+  'SHOP_MANAGER', 'ENGINEERING', 'CONTABILIDAD', 'LOGISTICA', 'VIEWER',
+  // FIELD: el móvil de obra lee la cola de instalaciones, los ítems, la punch list y el plan.
+  'FIELD'
 )
 const SCHEDULE_WRITE = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER')
 // Registrar un hito = el área dueña. Más amplio que WRITE (el ownership fino se
