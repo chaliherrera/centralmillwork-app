@@ -2,8 +2,6 @@ import React, { useState, useCallback, useRef } from 'react'
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Image } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import * as Location from 'expo-location'
-import * as FileSystem from 'expo-file-system/legacy'
-import * as Sharing from 'expo-sharing'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
 import { scheduleService, InstallProyecto, PunchItem, InstallItem, FirmaVisita, tipoLabel } from '../services/schedule'
@@ -13,7 +11,7 @@ import OutboxBanner, { useOutbox } from '../components/OutboxBanner'
 import type { RootStackParamList } from '../navigation/types'
 import {
   Screen, Toolbar, Stepper, Progress, SectionHeader, StatusDot, Divider,
-  PrimaryButton, GhostButton, Field, Icon, BottomSheet, Toast, Spinner, ContextualAction,
+  PrimaryButton, GhostButton, Field, Icon, Toast, Spinner, ContextualAction,
   color, font, size, space, type Step,
 } from '../ui'
 
@@ -47,13 +45,13 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
   // Firma: 'visita' = el cliente estuvo (varias veces); 'entrega' = cierre final (I-07).
   const [firmando, setFirmando] = useState<'visita' | 'entrega' | null>(null)
-  const [resolviendo, setResolviendo] = useState<PunchItem | null>(null)
-  const [notaResolver, setNotaResolver] = useState('')
   const [toast, setToast] = useState('')
   // Tocar un paso del stepper lleva a su sección.
   const scrollRef = useRef<ScrollView>(null)
   const secY = useRef<number[]>([0, 0, 0, 0])
-  const irAPaso = (i: number) => scrollRef.current?.scrollTo({ y: Math.max(0, secY.current[i] - 80), animated: true })
+  const irAPaso = (i: number) => i === 2
+    ? nav.navigate('PunchList', { proyecto })
+    : scrollRef.current?.scrollTo({ y: Math.max(0, secY.current[i] - 80), animated: true })
   const marcarSec = (i: number) => (e: { nativeEvent: { layout: { y: number } } }) => { secY.current[i] = e.nativeEvent.layout.y }
 
   const done = (codigo: string) => hitos.find((h) => h.codigo === codigo)?.fecha_real ?? null
@@ -104,42 +102,6 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
   })
 
   // ── Punch list ──────────────────────────────────────────────────────────────
-  // Próxima visita: el arreglo se verifica acá, en el punch list. Foto del arreglo
-  // obligatoria; si la observación es de un ítem, se le manda al PM el resumen
-  // actualizado de ese ítem (la información llega por ítem).
-  const abrirResolver = (item: PunchItem) => { setNotaResolver(''); setResolviendo(item) }
-  const doResolver = async () => {
-    const item = resolviendo
-    if (!item) return
-    const uri = await tomarFoto()
-    if (!uri) return
-    setResolviendo(null)
-    setBusy(`punch-${item.id}`)
-    try {
-      const r = await scheduleService.resolverPunch(proyecto.proyecto_id, item.id, uri, notaResolver.trim() || undefined)
-      if (item.op_id) await scheduleService.enviarItem(proyecto.proyecto_id, item.op_id)
-      onChanged()
-      if (r.queued) Alert.alert('Guardado sin señal', 'Se enviará al reconectar.')
-      else { await recargar(); setToast(item.op_id ? 'Arreglado · se avisó al PM' : 'Marcado como arreglado') }
-    } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'No se pudo marcar como arreglado')
-    } finally { setBusy(null) }
-  }
-
-  const exportarPunch = async () => {
-    setBusy('export-punch')
-    try {
-      const csv = await scheduleService.getPunchCsv(proyecto.proyecto_id)
-      const uri = `${FileSystem.documentDirectory}punch-${proyecto.codigo}.csv`
-      await FileSystem.writeAsStringAsync(uri, csv, { encoding: FileSystem.EncodingType.UTF8 })
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'text/csv', UTI: 'public.comma-separated-values-text', dialogTitle: `Punch list ${proyecto.codigo}` })
-      } else { Alert.alert('No disponible', 'Compartir no está disponible en este dispositivo.') }
-    } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'No se pudo exportar la punch list')
-    } finally { setBusy(null) }
-  }
-
   // ── Firmas ──────────────────────────────────────────────────────────────────
   // Firma de VISITA: alguien del cliente estuvo presente (puede haber muchas, con
   // pendientes abiertos). Cierre de ENTREGA (I-07): solo con todo inspeccionado y el
@@ -240,33 +202,15 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
           </View>
         )}
 
-        {/* 3. Punch list: acá se verifican los arreglos en la próxima visita */}
-        <View onLayout={marcarSec(2)} />
-        <SectionHeader title="Punch list" count={punch.length ? `${abiertos} abierta(s) de ${punch.length}` : undefined} style={styles.section} />
-        <View style={styles.punchTools}>
-          <Text style={[styles.hint, { flex: 1 }]}>{punch.length ? 'Tocá una observación para verificar el arreglo (con foto).' : 'Sin observaciones. Se cargan desde cada ítem o con "Observación general".'}</Text>
-          {punch.length > 0 ? (
-            <Pressable onPress={exportarPunch} disabled={busy === 'export-punch'} style={({ pressed }) => [styles.toolBtn, pressed && { opacity: 0.6 }]}>
-              <Icon name="download" size={15} color={color.muted} strokeWidth={1.8} />
-              <Text style={styles.toolText}>Compartir CSV</Text>
-            </Pressable>
-          ) : null}
-        </View>
-        {[...punch].sort((a, b) => (a.estado === b.estado ? 0 : a.estado === 'abierto' ? -1 : 1)).map((item) => (
-          <Pressable key={item.id} onPress={() => abrirResolver(item)} style={({ pressed }) => [styles.punchRow, pressed && { opacity: 0.6 }]}>
-            {item.foto_problema_url ? <Image source={{ uri: item.foto_problema_url }} style={styles.punchThumb} /> : <View style={[styles.punchThumb, { backgroundColor: color.stripeA }]} />}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.punchItemTag}>{item.op_id ? `${etiquetaItem(item.numero_item, item.nombre_item)} · ` : 'General · '}{tipoLabel(item.tipo)}</Text>
-              <Text style={styles.punchDesc} numberOfLines={2}>{item.descripcion}</Text>
-              <View style={{ marginTop: 6 }}>
-                {item.estado === 'resuelto'
-                  ? <StatusDot colorOverride={color.green} label="Arreglado" />
-                  : <StatusDot colorOverride={color.coral} label="Abierta" />}
-              </View>
-            </View>
-            <Icon name="chevron" size={16} color="#6E665C" strokeWidth={1.8} />
-          </Pressable>
-        ))}
+        {/* 3. Punch list: se abre en su propia pantalla (ahí se verifican los arreglos) */}
+        <SectionHeader title="Punch list" style={styles.section} />
+        <Pressable onPress={() => nav.navigate('PunchList', { proyecto })} style={({ pressed }) => [styles.itemNav, pressed && { opacity: 0.6 }]}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.itemName}>{punch.length ? `${abiertos} abierta(s) de ${punch.length}` : 'Sin observaciones'}</Text>
+            <Text style={styles.itemMeta}>{abiertos ? 'Tocá para verificar los arreglos' : punch.length ? 'Todas arregladas' : 'Se cargan desde cada ítem o con "Observación general"'}</Text>
+          </View>
+          <Icon name="chevron" size={16} color="#6E665C" strokeWidth={1.8} />
+        </Pressable>
 
         {/* 4. Firmas del cliente + entrega */}
         <View onLayout={marcarSec(3)} />
@@ -303,31 +247,6 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
 
       {/* Firma del cliente */}
       <SignaturePad visible={!!firmando} titulo={`${firmando === 'entrega' ? 'Entrega' : 'Visita'} — ${proyecto.codigo}`} onCancel={() => setFirmando(null)} onSave={doFirmar} />
-
-      {/* Verificar el arreglo de una observación (bottom sheet) */}
-      <BottomSheet visible={!!resolviendo} onClose={() => setResolviendo(null)}>
-        {resolviendo ? (
-          <View style={{ paddingBottom: 8 }}>
-            <Text style={styles.punchItemTag}>{resolviendo.op_id ? `${etiquetaItem(resolviendo.numero_item, resolviendo.nombre_item)} · ` : 'General · '}{tipoLabel(resolviendo.tipo)}</Text>
-            <Text style={[styles.sheetTitle, { marginTop: 6 }]}>{resolviendo.descripcion}</Text>
-            {resolviendo.area ? <Text style={styles.sheetMeta}>{resolviendo.area}</Text> : null}
-            {resolviendo.foto_problema_url ? <Image source={{ uri: resolviendo.foto_problema_url }} style={styles.sheetPhoto} /> : null}
-            {resolviendo.estado === 'resuelto' ? (
-              <View>
-                {resolviendo.nota_resuelto ? <Text style={styles.sheetNota}>Arreglo: {resolviendo.nota_resuelto}</Text> : null}
-                {resolviendo.foto_resuelto_url ? <Image source={{ uri: resolviendo.foto_resuelto_url }} style={styles.sheetPhoto} /> : null}
-                <GhostButton label="Cerrar" onPress={() => setResolviendo(null)} />
-              </View>
-            ) : (
-              <View style={{ gap: 12, marginTop: 14 }}>
-                <Field placeholder="Nota del arreglo (opcional)…" value={notaResolver} onChangeText={setNotaResolver} multiline />
-                <PrimaryButton label="Foto del arreglo y marcar arreglado" icon="check" onPress={doResolver} />
-                {resolviendo.op_id ? <GhostButton label="Ver el ítem" onPress={() => { const op = resolviendo.op_id!; setResolviendo(null); abrirItem(op) }} /> : null}
-              </View>
-            )}
-          </View>
-        ) : null}
-      </BottomSheet>
 
       {toast ? <Toast message={toast} onDone={() => setToast('')} /> : null}
     </Screen>
