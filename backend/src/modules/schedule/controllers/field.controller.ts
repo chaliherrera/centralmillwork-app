@@ -7,7 +7,7 @@ import multer from 'multer'
 import { randomUUID } from 'crypto'
 import pool from '../../../db/pool'
 import { createError } from '../../../middleware/errorHandler'
-import { supabase, supabaseEnabled, SUPABASE_BUCKET } from '../../../utils/supabase'
+import { supabase, supabaseEnabled, OBRA_BUCKET, OBRA_PREFIX, asegurarBucketObra, urlFirmadaObra } from '../../../utils/supabase'
 import { logger } from '../../../utils/logger'
 import { crearPunchItem, resolverPunchItem, listPunch, registrarSignoff, listInstallQueue, crearReporteObra, registrarFirmaVisita, listFirmasVisita, enviarResumenItem, TIPOS_OBSERVACION, TipoObservacion, listAvisosObra, marcarAvisoVisto } from '../domain/field'
 import { listInstallItems, marcarInstalado, desmarcarInstalado, agregarFotoInstalada } from '../domain/installitems'
@@ -28,11 +28,6 @@ function clientTs(req: Request): string | null {
   const now = Date.now()
   if (t < now - 7 * 864e5 || t > now + 864e5) return null
   return new Date(t).toISOString()
-}
-// URL pública de un archivo ya subido a Supabase (para embeber en la tarea).
-function publicUrl(path: string | null): string | null {
-  if (!path || !supabaseEnabled || !supabase) return null
-  return supabase.storage.from(SUPABASE_BUCKET).getPublicUrl(path).data.publicUrl ?? null
 }
 
 // Fotos de punch list / firma — solo imágenes, hasta 15 MB.
@@ -62,15 +57,17 @@ async function subirFoto(file: Express.Multer.File | undefined, prefix = 'punch'
   if (!file) return null
   if (!supabaseEnabled || !supabase) throw createError('Storage no está configurado en este entorno', 503)
   const ext = (file.originalname.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '')
+  // Fotos de obra → bucket PRIVADO (se leen solo con URLs firmadas que vencen).
+  await asegurarBucketObra()
   const path = `${prefix}/${randomUUID()}.${ext}`
   const { error } = await supabase.storage
-    .from(SUPABASE_BUCKET)
+    .from(OBRA_BUCKET)
     .upload(path, file.buffer, { contentType: file.mimetype || 'image/jpeg', cacheControl: '3600', upsert: false })
   if (error) {
     logger.error('field: upload Supabase falló', { error: error.message })
     throw createError(`Error subiendo la foto: ${error.message}`, 500)
   }
-  return path
+  return OBRA_PREFIX + path
 }
 
 // GET /api/schedule/install-queue
@@ -238,7 +235,7 @@ export async function punchCsvHandler(req: Request, res: Response, next: NextFun
     const proyectoId = parseProyectoId(req)
     const { rows: p } = await pool.query<{ codigo: string }>(`SELECT codigo FROM proyectos WHERE id = $1`, [proyectoId])
     const codigo = p[0]?.codigo ?? String(proyectoId)
-    // URLs PÚBLICAS (permanentes) para el CSV — no firmadas (que vencen en 1h).
+    // Links FIRMADOS que vencen a los 7 días (las fotos de obra son privadas).
     const { rows: items } = await pool.query<{
       id: number; estado: string; area: string | null; descripcion: string; item: string | null; tipo: string | null
       nota_resuelto: string | null; foto_problema: string | null; foto_resuelto: string | null; created_at: string
@@ -252,8 +249,11 @@ export async function punchCsvHandler(req: Request, res: Response, next: NextFun
          FROM schedule_punch_items pi
          LEFT JOIN ordenes_produccion op ON op.id = pi.op_id
         WHERE pi.proyecto_id = $1 ORDER BY pi.created_at DESC, pi.id DESC`, [proyectoId])
-    const pub = (f: string | null) =>
-      f && supabaseEnabled && supabase ? (supabase.storage.from(SUPABASE_BUCKET).getPublicUrl(f).data.publicUrl ?? '') : ''
+    const pubs = new Map<string, string>()
+    for (const it of items) for (const f of [it.foto_problema, it.foto_resuelto]) {
+      if (f && !pubs.has(f)) pubs.set(f, (await urlFirmadaObra(f, 7 * 24 * 3600)) ?? '')
+    }
+    const pub = (f: string | null) => (f ? pubs.get(f) ?? '' : '')
 
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
     const header = ['#', 'Estado', 'Ítem', 'Tipo', 'Área', 'Descripción', 'Nota de resolución', 'Foto del problema', 'Foto resuelto', 'Creado']
@@ -280,7 +280,7 @@ export async function reporteObraHandler(req: Request, res: Response, next: Next
     const foto = await subirFoto(req.file, 'reporte-obra')
 
     await client.query('BEGIN')
-    const r = await crearReporteObra(client, proyectoId, descripcion, foto, publicUrl(foto), clientId(req),
+    const r = await crearReporteObra(client, proyectoId, descripcion, foto, null, clientId(req),
       (req as any).user?.email ?? null, (req as any).user?.id ?? null, parseOpId(req.body?.op_id),
       TIPOS_OBSERVACION.includes(req.body?.tipo) ? (req.body.tipo as TipoObservacion) : null)
     if (!r.ok) { await client.query('ROLLBACK'); return next(createError(r.error ?? 'no se pudo registrar', 400)) }
@@ -305,7 +305,7 @@ export async function firmaVisitaHandler(req: Request, res: Response, next: Next
     const firma = await subirFoto(req.file, 'firma-visita')
 
     await client.query('BEGIN')
-    const r = await registrarFirmaVisita(client, proyectoId, cliente, firma, publicUrl(firma), nota, clientId(req),
+    const r = await registrarFirmaVisita(client, proyectoId, cliente, firma, null, nota, clientId(req),
       (req as any).user?.id ?? null, (req as any).user?.email ?? null)
     if (!r.ok) { await client.query('ROLLBACK'); return next(createError(r.error ?? 'no se pudo registrar', 400)) }
     await client.query('COMMIT')

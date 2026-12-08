@@ -12,7 +12,7 @@
 
 import type { PoolClient } from 'pg'
 import pool from '../../../db/pool'
-import { supabase, supabaseEnabled, SUPABASE_BUCKET } from '../../../utils/supabase'
+import { urlFirmadaObra } from '../../../utils/supabase'
 import { recomputeScheduleForProyecto } from './recompute'
 import { bloqueoPorPredecesores } from './gates'
 import { marcarObservado, registrarEnvioItem } from './installitems'
@@ -20,11 +20,8 @@ import { marcarObservado, registrarEnvioItem } from './installitems'
 type QueryRunner = PoolClient | typeof pool
 const SIGNED_TTL = 3600
 
-async function signed(filename: string | null): Promise<string | null> {
-  if (!filename || !supabaseEnabled || !supabase) return null
-  const { data } = await supabase.storage.from(SUPABASE_BUCKET).createSignedUrl(filename, SIGNED_TTL)
-  return data?.signedUrl ?? null
-}
+// Fotos de obra: siempre URL firmada (bucket privado de obra o el viejo).
+const signed = (filename: string | null) => urlFirmadaObra(filename, SIGNED_TTL)
 
 async function completarHito(runner: QueryRunner, proyectoId: number, codigo: string, evidencia: object) {
   await runner.query(
