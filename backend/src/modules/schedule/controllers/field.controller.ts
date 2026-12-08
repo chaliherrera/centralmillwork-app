@@ -9,7 +9,7 @@ import pool from '../../../db/pool'
 import { createError } from '../../../middleware/errorHandler'
 import { supabase, supabaseEnabled, SUPABASE_BUCKET } from '../../../utils/supabase'
 import { logger } from '../../../utils/logger'
-import { crearPunchItem, resolverPunchItem, listPunch, registrarSignoff, listInstallQueue, crearReporteObra, registrarFirmaVisita, listFirmasVisita, enviarResumenItem, TIPOS_OBSERVACION, TipoObservacion } from '../domain/field'
+import { crearPunchItem, resolverPunchItem, listPunch, registrarSignoff, listInstallQueue, crearReporteObra, registrarFirmaVisita, listFirmasVisita, enviarResumenItem, TIPOS_OBSERVACION, TipoObservacion, listAvisosObra, marcarAvisoVisto } from '../domain/field'
 import { listInstallItems, marcarInstalado, desmarcarInstalado, agregarFotoInstalada } from '../domain/installitems'
 
 // UUID válido (idempotency key de la cola offline). Se ignora si no matchea.
@@ -345,4 +345,19 @@ export async function enviarItemHandler(req: Request, res: Response, next: NextF
   } finally {
     client.release()
   }
+}
+
+// GET /api/schedule/obra-avisos → novedades de Campo para el escritorio del PM
+export async function listAvisosObraHandler(_req: Request, res: Response, next: NextFunction) {
+  try { res.json({ data: await listAvisosObra(pool) }) } catch (err) { next(err) }
+}
+
+// POST /api/schedule/obra-avisos/:avisoId/visto
+export async function avisoVistoHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = parseInt(String(req.params.avisoId), 10)
+    if (Number.isNaN(id)) return next(createError('aviso inválido', 400))
+    await marcarAvisoVisto(pool, id, (req as any).user?.id ?? null)
+    res.json({ data: { ok: true } })
+  } catch (err) { next(err) }
 }

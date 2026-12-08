@@ -256,20 +256,11 @@ export async function crearReporteObra(
     clientId, null, opId, 'inspeccion', tipo)
   if (opId !== null) await marcarObservado(runner, proyectoId, opId, usuarioId)
 
-  const ref = `obra:${proyectoId}:${clientId ?? Date.now()}`
-  const cuerpo = `${tipo ? TIPO_LABEL[tipo] : 'Observación'} reportada en obra${usuarioEmail ? ` — ${usuarioEmail}` : ''}` +
-    (etiqueta ? `\n${etiqueta}` : '') +
-    `\n\n${descripcion}\n\nAgregado al punch list (#${punch.id}).` +
-    (fotoUrl ? `\n\nFoto: ${fotoUrl}` : '')
-
-  await runner.query(
-    `INSERT INTO tareas (area, title, description, priority, from_email, subject, source_email_id, origen, source_ref)
-       VALUES ('administracion',$1,$2,'high','sistema@centralmillwork.com',$3,NULL,'sistema',$4)
-     ON CONFLICT (source_ref) WHERE origen='sistema' AND source_ref IS NOT NULL DO NOTHING`,
-    [`${tipo ? TIPO_LABEL[tipo] : 'Observación'} en obra: ${p[0].codigo}${etiqueta ? ` — ${etiqueta}` : ''}`,
-     cuerpo,
-     `Reporte de obra: ${p[0].codigo}`,
-     ref])
+  await insertarAviso(runner, {
+    proyectoId, opId, tipo: 'general', usuarioId, ref: `obra:${proyectoId}:${clientId ?? Date.now()}`,
+    titulo: `${tipo ? TIPO_LABEL[tipo] : 'Observación'}${etiqueta ? ` en ${etiqueta}` : ' general de obra'}`,
+    contenido: { etiqueta: etiqueta || null, tipo, descripcion, foto: fotoPath, punch_id: punch.id, usuario: usuarioEmail },
+  })
   return { ok: true, punchId: punch.id }
 }
 
@@ -281,7 +272,7 @@ export interface FirmaVisita { id: number; nombre_cliente: string | null; nota: 
 
 export async function registrarFirmaVisita(
   runner: QueryRunner, proyectoId: number, nombreCliente: string | null, firmaPath: string | null,
-  firmaUrl: string | null, nota: string | null, clientId: string | null,
+  _firmaUrl: string | null, nota: string | null, clientId: string | null,
   usuarioId: string | null, usuarioEmail: string | null
 ): Promise<{ ok: boolean; error?: string }> {
   const { rows: p } = await runner.query<{ codigo: string; nombre: string }>(
@@ -298,17 +289,11 @@ export async function registrarFirmaVisita(
   const { rows: pu } = await runner.query<{ abiertos: number }>(
     `SELECT COUNT(*) FILTER (WHERE estado = 'abierto')::int AS abiertos
        FROM schedule_punch_items WHERE proyecto_id = $1`, [proyectoId])
-  const cuerpo = `Visita firmada por ${nombreCliente || 'el cliente'}` +
-    (usuarioEmail ? ` (registró ${usuarioEmail})` : '') +
-    `\nPendientes abiertos en el punch list: ${pu[0]?.abiertos ?? 0}` +
-    (nota ? `\n\n${nota}` : '') +
-    (firmaUrl ? `\n\nFirma: ${firmaUrl}` : '')
-  await runner.query(
-    `INSERT INTO tareas (area, title, description, priority, from_email, subject, source_email_id, origen, source_ref)
-       VALUES ('administracion',$1,$2,'medium','sistema@centralmillwork.com',$3,NULL,'sistema',$4)
-     ON CONFLICT (source_ref) WHERE origen='sistema' AND source_ref IS NOT NULL DO NOTHING`,
-    [`Visita firmada: ${p[0].codigo} — ${nombreCliente || 'cliente'}`, cuerpo,
-     `Reporte de obra: ${p[0].codigo}`, `visita:${proyectoId}:${ins[0].id}`])
+  await insertarAviso(runner, {
+    proyectoId, opId: null, tipo: 'visita', usuarioId, ref: `visita:${proyectoId}:${ins[0].id}`,
+    titulo: `Visita firmada por ${nombreCliente || 'el cliente'}`,
+    contenido: { nombre_cliente: nombreCliente, firma: firmaPath, nota, abiertas: pu[0]?.abiertos ?? 0, usuario: usuarioEmail },
+  })
   return { ok: true }
 }
 
@@ -326,10 +311,6 @@ export async function listFirmasVisita(runner: QueryRunner, proyectoId: number):
 // termina el ítem → una sola tarea con las fotos y observaciones NUEVAS desde el último
 // envío (y las que se arreglaron). La primera vez = "Ítem inspeccionado"; las
 // siguientes (ej. próxima visita, revisión de arreglos) = "Ítem actualizado".
-function pubUrl(path: string | null): string | null {
-  if (!path || !supabaseEnabled || !supabase) return null
-  return supabase.storage.from(SUPABASE_BUCKET).getPublicUrl(path).data.publicUrl ?? null
-}
 
 export async function enviarResumenItem(
   runner: QueryRunner, proyectoId: number, opId: number, usuarioId: string | null,
@@ -344,60 +325,86 @@ export async function enviarResumenItem(
   if (!r.ok) return { ok: false, error: r.error }
   const desde = r.prevEnviado   // null = primer envío → todo
 
-  const { rows: fotos } = await runner.query<{ filename: string }>(
-    `SELECT filename FROM (
+  // Estado COMPLETO del ítem (fotos + observaciones) marcando lo nuevo desde el último
+  // envío. Así el aviso nuevo reemplaza al anterior no visto sin perder nada.
+  const { rows: fotos } = await runner.query<{ filename: string; nueva: boolean }>(
+    `SELECT filename, ($3::timestamptz IS NULL OR created_at > $3::timestamptz) AS nueva FROM (
        SELECT foto AS filename, instalado_at AS created_at FROM schedule_install_items
         WHERE proyecto_id = $1 AND op_id = $2 AND foto IS NOT NULL
        UNION ALL
        SELECT filename, created_at FROM schedule_install_item_fotos WHERE proyecto_id = $1 AND op_id = $2
-     ) f WHERE $3::timestamptz IS NULL OR f.created_at > $3::timestamptz ORDER BY created_at`,
+     ) f ORDER BY created_at`, [proyectoId, opId, desde])
+  const { rows: obs } = await runner.query<{
+    id: number; tipo: TipoObservacion | null; descripcion: string; estado: string
+    foto_problema: string | null; foto_resuelto: string | null; nota_resuelto: string | null
+    nueva: boolean; arreglada_ahora: boolean
+  }>(
+    `SELECT id, tipo, descripcion, estado, foto_problema, foto_resuelto, nota_resuelto,
+            ($3::timestamptz IS NULL OR created_at > $3::timestamptz) AS nueva,
+            (estado = 'resuelto' AND $3::timestamptz IS NOT NULL AND resolved_at > $3::timestamptz) AS arreglada_ahora
+       FROM schedule_punch_items WHERE proyecto_id = $1 AND op_id = $2 ORDER BY created_at, id`,
     [proyectoId, opId, desde])
-  const { rows: nuevas } = await runner.query<{ id: number; tipo: TipoObservacion | null; descripcion: string; foto_problema: string | null }>(
-    `SELECT id, tipo, descripcion, foto_problema FROM schedule_punch_items
-      WHERE proyecto_id = $1 AND op_id = $2 AND ($3::timestamptz IS NULL OR created_at > $3::timestamptz)
-      ORDER BY created_at, id`, [proyectoId, opId, desde])
-  const { rows: arregladas } = await runner.query<{ id: number; descripcion: string; nota_resuelto: string | null; foto_resuelto: string | null }>(
-    `SELECT id, descripcion, nota_resuelto, foto_resuelto FROM schedule_punch_items
-      WHERE proyecto_id = $1 AND op_id = $2 AND estado = 'resuelto'
-        AND $3::timestamptz IS NOT NULL AND resolved_at > $3::timestamptz
-      ORDER BY resolved_at, id`, [proyectoId, opId, desde])
-  const { rows: ab } = await runner.query<{ n: number }>(
-    `SELECT COUNT(*)::int AS n FROM schedule_punch_items WHERE proyecto_id = $1 AND op_id = $2 AND estado = 'abierto'`,
-    [proyectoId, opId])
-  const abiertas = ab[0]?.n ?? 0
-
+  const abiertas = obs.filter((o) => o.estado === 'abierto').length
   const etiqueta = `Ítem ${info[0].numero_item}${info[0].nombre_item ? ` · ${info[0].nombre_item}` : ''}`
-  const lineas: string[] = [
-    `${desde ? 'Actualización' : 'Inspección'} de ${etiqueta}${usuarioEmail ? ` — ${usuarioEmail}` : ''}`,
-    abiertas === 0 ? 'Estado: OK, sin observaciones abiertas.' : `Estado: con ${abiertas} observación(es) abierta(s) en el punch list.`,
-  ]
-  if (nuevas.length) {
-    lineas.push('', `Observaciones nuevas (${nuevas.length}):`)
-    for (const o of nuevas) {
-      const u = pubUrl(o.foto_problema)
-      lineas.push(`• [${o.tipo ? TIPO_LABEL[o.tipo] : 'Observación'}] ${o.descripcion} (#${o.id})${u ? `\n  Foto: ${u}` : ''}`)
-    }
-  }
-  if (arregladas.length) {
-    lineas.push('', `Arregladas (${arregladas.length}):`)
-    for (const o of arregladas) {
-      const u = pubUrl(o.foto_resuelto)
-      lineas.push(`• ${o.descripcion} (#${o.id})${o.nota_resuelto ? ` — ${o.nota_resuelto}` : ''}${u ? `\n  Foto: ${u}` : ''}`)
-    }
-  }
-  const urls = fotos.map((f) => pubUrl(f.filename)).filter((u): u is string => !!u)
-  if (urls.length) {
-    lineas.push('', `Fotos de inspección (${urls.length}):`)
-    for (const u of urls) lineas.push(`Foto: ${u}`)
-  }
-  if (!nuevas.length && !arregladas.length && !urls.length) lineas.push('', 'Sin fotos ni observaciones nuevas desde el último envío.')
 
-  await runner.query(
-    `INSERT INTO tareas (area, title, description, priority, from_email, subject, source_email_id, origen, source_ref)
-       VALUES ('administracion',$1,$2,$3,'sistema@centralmillwork.com',$4,NULL,'sistema',$5)
-     ON CONFLICT (source_ref) WHERE origen='sistema' AND source_ref IS NOT NULL DO NOTHING`,
-    [`${desde ? 'Ítem actualizado' : 'Ítem inspeccionado'}: ${info[0].codigo} — ${etiqueta}${abiertas ? ` (${abiertas} abierta(s))` : ' · OK'}`,
-     lineas.join('\n'), abiertas ? 'high' : 'medium',
-     `Reporte de obra: ${info[0].codigo}`, `item:${proyectoId}:${opId}:${clientId ?? Date.now()}`])
+  await insertarAviso(runner, {
+    proyectoId, opId, tipo: 'item', usuarioId, ref: `item:${proyectoId}:${opId}:${clientId ?? Date.now()}`,
+    titulo: `${etiqueta} — ${desde ? 'actualizado' : 'inspeccionado'}${abiertas ? ` · ${abiertas} abierta(s)` : ' · OK'}`,
+    contenido: {
+      etiqueta, primera: !desde, abiertas, usuario: usuarioEmail,
+      fotos: fotos.map((f) => ({ path: f.filename, nueva: f.nueva })),
+      observaciones: obs,
+    },
+  })
   return { ok: true, abiertas }
+}
+
+// ── AVISOS DE OBRA → escritorio del PM ────────────────────────────────────────
+// (Chali 2026-12-07: NO al menú Tareas, que se va a quitar.)
+async function insertarAviso(runner: QueryRunner, a: {
+  proyectoId: number; opId: number | null; tipo: 'item' | 'visita' | 'general'
+  titulo: string; contenido: Record<string, unknown>; ref: string; usuarioId: string | null
+}): Promise<void> {
+  // Un resumen nuevo de un ítem reemplaza al anterior todavía no visto (no duplicar).
+  if (a.tipo === 'item' && a.opId !== null) {
+    await runner.query(
+      `UPDATE obra_avisos SET reemplazado = true
+        WHERE proyecto_id = $1 AND op_id = $2 AND tipo = 'item' AND visto_at IS NULL AND NOT reemplazado
+          AND (ref IS DISTINCT FROM $3)`, [a.proyectoId, a.opId, a.ref])
+  }
+  await runner.query(
+    `INSERT INTO obra_avisos (proyecto_id, op_id, tipo, titulo, contenido, ref, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6,$7)
+     ON CONFLICT (ref) WHERE ref IS NOT NULL DO NOTHING`,
+    [a.proyectoId, a.opId, a.tipo, a.titulo, JSON.stringify(a.contenido), a.ref, a.usuarioId])
+}
+
+export interface AvisoObra {
+  id: number; proyecto_id: number; proyecto_codigo: string; proyecto_nombre: string
+  op_id: number | null; tipo: 'item' | 'visita' | 'general'; titulo: string
+  contenido: Record<string, any>; created_at: string
+}
+
+/** Avisos pendientes (no vistos, no reemplazados) con las fotos ya firmadas. */
+export async function listAvisosObra(runner: QueryRunner): Promise<AvisoObra[]> {
+  const { rows } = await runner.query<AvisoObra>(
+    `SELECT a.id, a.proyecto_id, p.codigo AS proyecto_codigo, p.nombre AS proyecto_nombre,
+            a.op_id, a.tipo, a.titulo, a.contenido, to_char(a.created_at,'YYYY-MM-DD HH24:MI') AS created_at
+       FROM obra_avisos a JOIN proyectos p ON p.id = a.proyecto_id
+      WHERE a.visto_at IS NULL AND NOT a.reemplazado
+      ORDER BY a.created_at DESC LIMIT 100`)
+  for (const r of rows) {
+    const c = r.contenido ?? {}
+    if (Array.isArray(c.fotos)) c.fotos = await Promise.all(c.fotos.map(async (f: any) => ({ ...f, url: await signed(f.path) })))
+    if (Array.isArray(c.observaciones)) c.observaciones = await Promise.all(c.observaciones.map(async (o: any) => ({
+      ...o, foto_problema_url: await signed(o.foto_problema), foto_resuelto_url: await signed(o.foto_resuelto),
+    })))
+    if (c.foto) c.foto_url = await signed(c.foto)
+    if (c.firma) c.firma_url = await signed(c.firma)
+  }
+  return rows
+}
+
+export async function marcarAvisoVisto(runner: QueryRunner, id: number, usuarioId: string | null): Promise<void> {
+  await runner.query(`UPDATE obra_avisos SET visto_at = NOW(), visto_by = $2 WHERE id = $1 AND visto_at IS NULL`, [id, usuarioId])
 }

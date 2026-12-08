@@ -3,7 +3,7 @@ import { requireRole } from '../../middleware/auth'
 import { createError } from '../../middleware/errorHandler'
 import { getPlan, generarPlanHandler, recalcularHandler, crearPortalTokenHandler, listPortalTokensHandler, revocarPortalTokenHandler, portalPreviewHandler, registrarHitoHandler, cambiarFechaObjetivoHandler, factibilidadHandler, proyectosOverviewHandler } from './controllers/schedulePlan.controller'
 import { uploadSubmittal, uploadSubmittalHandler, listSubmittalsHandler, uploadArchivo, uploadArchivoHitoHandler, listArchivosHitoHandler, uploadPlanoCampoHandler } from './controllers/submittals.controller'
-import { uploadFoto, installQueueHandler, listItemsHandler, marcarItemHandler, desmarcarItemHandler, listPunchHandler, crearPunchHandler, resolverPunchHandler, signoffHandler, reporteObraHandler, punchCsvHandler, agregarFotoItemHandler, firmaVisitaHandler, listFirmasVisitaHandler, enviarItemHandler } from './controllers/field.controller'
+import { uploadFoto, installQueueHandler, listItemsHandler, marcarItemHandler, desmarcarItemHandler, listPunchHandler, crearPunchHandler, resolverPunchHandler, signoffHandler, reporteObraHandler, punchCsvHandler, agregarFotoItemHandler, firmaVisitaHandler, listFirmasVisitaHandler, enviarItemHandler, listAvisosObraHandler, avisoVistoHandler } from './controllers/field.controller'
 import { uploadContrato, intakeHandler } from './controllers/intake.controller'
 
 const router = Router()
@@ -70,6 +70,9 @@ router.post('/proyecto/:id/reporte-obra', SCHEDULE_FIELD, uploadFoto.single('fot
 // Firma de visita: el cliente deja constancia de que estuvo (puede haber varias). NO es la entrega.
 router.post('/proyecto/:id/firma-visita',  SCHEDULE_FIELD, uploadFoto.single('firma'), firmaVisitaHandler)
 router.get ('/proyecto/:id/firmas-visita', SCHEDULE_READ,  listFirmasVisitaHandler)
+// Novedades de obra (Campo → escritorio del PM). Reemplaza los avisos al menú Tareas.
+router.get ('/obra-avisos',                 SCHEDULE_WRITE, listAvisosObraHandler)
+router.post('/obra-avisos/:avisoId/visto',  SCHEDULE_WRITE, avisoVistoHandler)
 // Check-in (I-04) y avance (I-05) desde la obra: reusan el archivo de hito, pero con
 // permiso FIELD (SCHEDULE_REGISTRAR no incluye FIELD) y restringido a esos dos hitos.
 const soloCheckin: import('express').RequestHandler = (req, _res, next) =>
