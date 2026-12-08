@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { Route, ChevronRight, Loader2, CalendarClock, AlertTriangle } from 'lucide-react'
 import clsx from 'clsx'
 import { scheduleService, type ProyectoOverview, type Semaforo } from '@/services/schedule'
+import NovedadesObraPM from '@/components/modules/ingenieria/NovedadesObraPM'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Schedule — índice de la cartera. El estado de cada deal de un vistazo.
@@ -65,6 +66,11 @@ export default function Schedule() {
             ))}
           </div>
         )}
+      </div>
+
+      {/* Novedades de obra: lo que Campo registra por ítem. Se oculta si no hay nada. */}
+      <div className="mb-5">
+        <NovedadesObraPM />
       </div>
 
       {loading ? (
