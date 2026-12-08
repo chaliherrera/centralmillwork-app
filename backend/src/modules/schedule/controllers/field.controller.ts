@@ -9,7 +9,7 @@ import pool from '../../../db/pool'
 import { createError } from '../../../middleware/errorHandler'
 import { supabase, supabaseEnabled, SUPABASE_BUCKET } from '../../../utils/supabase'
 import { logger } from '../../../utils/logger'
-import { crearPunchItem, resolverPunchItem, listPunch, registrarSignoff, listInstallQueue, crearReporteObra } from '../domain/field'
+import { crearPunchItem, resolverPunchItem, listPunch, registrarSignoff, listInstallQueue, crearReporteObra, registrarFirmaVisita, listFirmasVisita } from '../domain/field'
 import { listInstallItems, marcarInstalado, desmarcarInstalado, agregarFotoInstalada } from '../domain/installitems'
 
 // UUID válido (idempotency key de la cola offline). Se ignora si no matchea.
@@ -44,6 +44,12 @@ export const uploadFoto = multer({
     else cb(new Error('Solo se aceptan imágenes'))
   },
 })
+
+// op_id opcional del body (multipart → string). null si no viene o no es válido.
+function parseOpId(v: unknown): number | null {
+  const n = parseInt(String(v ?? ''), 10)
+  return Number.isNaN(n) || n <= 0 ? null : n
+}
 
 function parseProyectoId(req: Request): number {
   const id = parseInt(String(req.params.id), 10)
@@ -169,7 +175,8 @@ export async function crearPunchHandler(req: Request, res: Response, next: NextF
     const foto = await subirFoto(req.file)
 
     await client.query('BEGIN')
-    const r = await crearPunchItem(client, proyectoId, descripcion, area, foto, (req as any).user?.id ?? null, clientId(req), clientTs(req))
+    const opId = parseOpId(req.body?.op_id)
+    const r = await crearPunchItem(client, proyectoId, descripcion, area, foto, (req as any).user?.id ?? null, clientId(req), clientTs(req), opId)
     await client.query('COMMIT')
     res.status(201).json({ data: r, message: 'Ítem de punch list agregado' })
   } catch (err) {
@@ -231,20 +238,24 @@ export async function punchCsvHandler(req: Request, res: Response, next: NextFun
     const codigo = p[0]?.codigo ?? String(proyectoId)
     // URLs PÚBLICAS (permanentes) para el CSV — no firmadas (que vencen en 1h).
     const { rows: items } = await pool.query<{
-      id: number; estado: string; area: string | null; descripcion: string
+      id: number; estado: string; area: string | null; descripcion: string; item: string | null
       nota_resuelto: string | null; foto_problema: string | null; foto_resuelto: string | null; created_at: string
     }>(
-      `SELECT id, estado, area, descripcion, nota_resuelto, foto_problema, foto_resuelto,
-              to_char(created_at,'YYYY-MM-DD') AS created_at
-         FROM schedule_punch_items WHERE proyecto_id = $1 ORDER BY created_at DESC, id DESC`, [proyectoId])
+      `SELECT pi.id, pi.estado, pi.area, pi.descripcion, pi.nota_resuelto, pi.foto_problema, pi.foto_resuelto,
+              to_char(pi.created_at,'YYYY-MM-DD') AS created_at,
+              CASE WHEN op.id IS NULL THEN NULL
+                   ELSE op.numero_item || COALESCE(' · ' || op.nombre_item, '') END AS item
+         FROM schedule_punch_items pi
+         LEFT JOIN ordenes_produccion op ON op.id = pi.op_id
+        WHERE pi.proyecto_id = $1 ORDER BY pi.created_at DESC, pi.id DESC`, [proyectoId])
     const pub = (f: string | null) =>
       f && supabaseEnabled && supabase ? (supabase.storage.from(SUPABASE_BUCKET).getPublicUrl(f).data.publicUrl ?? '') : ''
 
     const esc = (v: unknown) => `"${String(v ?? '').replace(/"/g, '""')}"`
-    const header = ['#', 'Estado', 'Área', 'Descripción', 'Nota de resolución', 'Foto del problema', 'Foto resuelto', 'Creado']
+    const header = ['#', 'Estado', 'Ítem', 'Área', 'Descripción', 'Nota de resolución', 'Foto del problema', 'Foto resuelto', 'Creado']
     const lines = [header.map(esc).join(',')]
     for (const it of items) {
-      lines.push([it.id, it.estado, it.area, it.descripcion, it.nota_resuelto, pub(it.foto_problema), pub(it.foto_resuelto), it.created_at].map(esc).join(','))
+      lines.push([it.id, it.estado, it.item, it.area, it.descripcion, it.nota_resuelto, pub(it.foto_problema), pub(it.foto_resuelto), it.created_at].map(esc).join(','))
     }
     // BOM para que Excel abra los acentos bien.
     const csv = '﻿' + lines.join('\r\n')
@@ -254,8 +265,8 @@ export async function punchCsvHandler(req: Request, res: Response, next: NextFun
   } catch (err) { next(err) }
 }
 
-// POST /api/schedule/proyecto/:id/reporte-obra  (field: 'foto', body: descripcion)
-// Crea una tarea en el escritorio del PM del proyecto (daño/faltante en obra).
+// POST /api/schedule/proyecto/:id/reporte-obra  (field: 'foto', body: descripcion, op_id?)
+// Daño en obra → punch list (atado al ítem si viene op_id) + tarea al PM.
 export async function reporteObraHandler(req: Request, res: Response, next: NextFunction) {
   const client = await pool.connect()
   try {
@@ -265,14 +276,46 @@ export async function reporteObraHandler(req: Request, res: Response, next: Next
     const foto = await subirFoto(req.file, 'reporte-obra')
 
     await client.query('BEGIN')
-    const r = await crearReporteObra(client, proyectoId, descripcion, publicUrl(foto), clientId(req), (req as any).user?.email ?? null)
+    const r = await crearReporteObra(client, proyectoId, descripcion, foto, publicUrl(foto), clientId(req),
+      (req as any).user?.email ?? null, (req as any).user?.id ?? null, parseOpId(req.body?.op_id))
     if (!r.ok) { await client.query('ROLLBACK'); return next(createError(r.error ?? 'no se pudo registrar', 400)) }
     await client.query('COMMIT')
-    res.status(201).json({ data: { ok: true }, message: 'Reporte enviado al PM' })
+    res.status(201).json({ data: { ok: true, punch_id: r.punchId }, message: 'Daño agregado al punch list y enviado al PM' })
   } catch (err) {
     await client.query('ROLLBACK').catch(() => {})
     next(err)
   } finally {
     client.release()
   }
+}
+
+// POST /api/schedule/proyecto/:id/firma-visita  (field: 'firma', body: cliente?, nota?)
+// El cliente firma la visita (presencia). NO cierra la entrega. Avisa al PM.
+export async function firmaVisitaHandler(req: Request, res: Response, next: NextFunction) {
+  const client = await pool.connect()
+  try {
+    const proyectoId = parseProyectoId(req)
+    const cliente = typeof req.body?.cliente === 'string' ? req.body.cliente.trim().slice(0, 120) || null : null
+    const nota = typeof req.body?.nota === 'string' ? req.body.nota.trim().slice(0, 500) || null : null
+    const firma = await subirFoto(req.file, 'firma-visita')
+
+    await client.query('BEGIN')
+    const r = await registrarFirmaVisita(client, proyectoId, cliente, firma, publicUrl(firma), nota, clientId(req),
+      (req as any).user?.id ?? null, (req as any).user?.email ?? null)
+    if (!r.ok) { await client.query('ROLLBACK'); return next(createError(r.error ?? 'no se pudo registrar', 400)) }
+    await client.query('COMMIT')
+    res.status(201).json({ data: { ok: true }, message: 'Visita firmada' })
+  } catch (err) {
+    await client.query('ROLLBACK').catch(() => {})
+    next(err)
+  } finally {
+    client.release()
+  }
+}
+
+// GET /api/schedule/proyecto/:id/firmas-visita
+export async function listFirmasVisitaHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    res.json({ data: await listFirmasVisita(pool, parseProyectoId(req)) })
+  } catch (err) { next(err) }
 }

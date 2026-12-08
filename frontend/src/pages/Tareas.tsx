@@ -48,13 +48,15 @@ export default function Tareas() {
   const { data: tareasResp, isLoading } = useQuery({
     queryKey: ['tareas', queryFilters],
     queryFn: () => tareasService.getAll(queryFilters),
-    refetchInterval: 60_000,
+    // 20 s: los daños y firmas de visita que reporta Campo desde la obra tienen que
+    // aparecerle rápido al PM (antes 60 s).
+    refetchInterval: 20_000,
   })
 
   const { data: statsResp } = useQuery({
     queryKey: ['tareas-stats'],
     queryFn: () => tareasService.getStats(),
-    refetchInterval: 60_000,
+    refetchInterval: 20_000,
   })
 
   const updateMut = useMutation({

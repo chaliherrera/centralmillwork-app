@@ -16,7 +16,7 @@ interface Props {
 // Etapas de instalación en orden, para el mini-stepper de cada obra.
 const PASOS: { codigo: string; label: string }[] = [
   { codigo: 'I-04', label: 'Check-in' },
-  { codigo: 'I-05', label: 'Avance' },
+  { codigo: 'I-05', label: 'Inspección' },
   { codigo: 'I-06', label: 'Punch' },
   { codigo: 'I-07', label: 'Entrega' },
 ]
@@ -88,7 +88,7 @@ function InstallRow({ p, onPress }: { p: InstallProyecto; onPress: () => void })
       <View style={styles.stepper}><Stepper steps={steps} /></View>
 
       <Text style={styles.footer}>
-        {p.items_total > 0 ? `${p.items_instalados}/${p.items_total} ítems · ` : ''}
+        {p.items_total > 0 ? `${p.items_instalados}/${p.items_total} ítems inspeccionados · ` : ''}
         {p.fecha_objetivo ? `entrega ${p.fecha_objetivo}` : 'sin fecha objetivo'}
       </Text>
     </Pressable>

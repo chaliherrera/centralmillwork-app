@@ -15,6 +15,7 @@ import pool from '../../../db/pool'
 import { supabase, supabaseEnabled, SUPABASE_BUCKET } from '../../../utils/supabase'
 import { recomputeScheduleForProyecto } from './recompute'
 import { bloqueoPorPredecesores } from './gates'
+import { marcarObservado } from './installitems'
 
 type QueryRunner = PoolClient | typeof pool
 const SIGNED_TTL = 3600
@@ -105,6 +106,9 @@ export interface PunchItem {
   id: number; descripcion: string; area: string | null; estado: string
   foto_problema_url: string | null; foto_resuelto_url: string | null
   nota_resuelto: string | null; created_at: string
+  // Ítem en el que se encontró el daño (null = no es de un ítem, ej. una pared).
+  op_id: number | null; numero_item: string | null; nombre_item: string | null
+  origen: 'manual' | 'inspeccion'
 }
 
 export async function crearPunchItem(
@@ -112,15 +116,16 @@ export async function crearPunchItem(
   fotoProblema: string | null, usuarioId: string | null,
   // Cola offline: clientId = idempotency key del teléfono (reintento no duplica);
   // clientTs = hora real en que se creó en obra (no la hora en que volvió la señal).
-  clientId: string | null = null, clientTs: string | null = null
+  clientId: string | null = null, clientTs: string | null = null,
+  opId: number | null = null, origen: 'manual' | 'inspeccion' = 'manual'
 ): Promise<{ id: number }> {
   const { rows } = await runner.query<{ id: number }>(
-    `INSERT INTO schedule_punch_items (proyecto_id, descripcion, area, foto_problema, created_by, client_id, created_at)
-       VALUES ($1,$2,$3,$4,$5,$6, COALESCE($7::timestamptz, NOW()))
+    `INSERT INTO schedule_punch_items (proyecto_id, descripcion, area, foto_problema, created_by, client_id, created_at, op_id, origen)
+       VALUES ($1,$2,$3,$4,$5,$6, COALESCE($7::timestamptz, NOW()), $8, $9)
      ON CONFLICT (client_id) WHERE client_id IS NOT NULL
        DO UPDATE SET descripcion = schedule_punch_items.descripcion
      RETURNING id`,
-    [proyectoId, descripcion, area, fotoProblema, usuarioId, clientId, clientTs])
+    [proyectoId, descripcion, area, fotoProblema, usuarioId, clientId, clientTs, opId, origen])
   return { id: rows[0].id }
 }
 
@@ -160,14 +165,19 @@ export async function listPunch(runner: QueryRunner, proyectoId: number): Promis
   const { rows } = await runner.query<{
     id: number; descripcion: string; area: string | null; estado: string
     foto_problema: string | null; foto_resuelto: string | null; nota_resuelto: string | null; created_at: string
+    op_id: number | null; numero_item: string | null; nombre_item: string | null; origen: 'manual' | 'inspeccion'
   }>(
-    `SELECT id, descripcion, area, estado, foto_problema, foto_resuelto, nota_resuelto,
-            to_char(created_at,'YYYY-MM-DD') AS created_at
-       FROM schedule_punch_items WHERE proyecto_id = $1 ORDER BY created_at DESC, id DESC`, [proyectoId])
+    `SELECT pi.id, pi.descripcion, pi.area, pi.estado, pi.foto_problema, pi.foto_resuelto, pi.nota_resuelto,
+            to_char(pi.created_at,'YYYY-MM-DD') AS created_at,
+            pi.op_id, op.numero_item, op.nombre_item, pi.origen
+       FROM schedule_punch_items pi
+       LEFT JOIN ordenes_produccion op ON op.id = pi.op_id
+      WHERE pi.proyecto_id = $1 ORDER BY pi.created_at DESC, pi.id DESC`, [proyectoId])
   return Promise.all(rows.map(async (r) => ({
     id: r.id, descripcion: r.descripcion, area: r.area, estado: r.estado,
     foto_problema_url: await signed(r.foto_problema), foto_resuelto_url: await signed(r.foto_resuelto),
     nota_resuelto: r.nota_resuelto, created_at: r.created_at,
+    op_id: r.op_id, numero_item: r.numero_item, nombre_item: r.nombre_item, origen: r.origen,
   })))
 }
 
@@ -208,32 +218,95 @@ export async function registrarSignoff(
   return { ok: true }
 }
 
-// ── REPORTE DE DAÑO / FALTANTE EN OBRA (→ tarea al PM) ───────────────────────
-// Field reporta desde el móvil un daño o faltante encontrado en obra. NO es un
-// punch item (decisión de Chali 2026-09-20: "solo al PM"): crea una tarea en el
-// escritorio del PM del proyecto (área 'administracion', que ve PROJECT_MANAGEMENT).
-// El código del proyecto va en `subject` (el filtro por proyecto busca ahí; la
-// tabla tareas no tiene proyecto_id). Idempotente por source_ref (índice único
-// parcial cuando origen='sistema'): un reintento de la cola offline no duplica.
+// ── REPORTE DE DAÑO EN OBRA (→ punch list + tarea al PM) ─────────────────────
+// Field reporta un daño/falla encontrado al inspeccionar. Decisión Chali 2026-12-07
+// (reemplaza la de 2026-09-20 "solo al PM"): el daño entra AUTOMÁTICAMENTE al punch
+// list, atado al ítem si se eligió uno (el ítem queda inspeccionado como 'observado'),
+// y además crea una tarea en el escritorio del PM (área 'administracion') con foto.
+// El código del proyecto va en `subject` (el filtro por proyecto busca ahí). Idempotente
+// con el mismo client_id: punch por ON CONFLICT (client_id) y tarea por source_ref.
 export async function crearReporteObra(
   runner: QueryRunner, proyectoId: number, descripcion: string,
-  fotoUrl: string | null, clientId: string | null, usuario: string | null
-): Promise<{ ok: boolean; error?: string }> {
+  fotoPath: string | null, fotoUrl: string | null, clientId: string | null,
+  usuarioEmail: string | null, usuarioId: string | null = null, opId: number | null = null
+): Promise<{ ok: boolean; error?: string; punchId?: number }> {
   const { rows: p } = await runner.query<{ codigo: string; nombre: string }>(
     `SELECT codigo, nombre FROM proyectos WHERE id = $1`, [proyectoId])
   if (!p[0]) return { ok: false, error: 'Proyecto no encontrado' }
 
+  let etiqueta = ''
+  if (opId !== null) {
+    const { rows: op } = await runner.query<{ numero_item: string; nombre_item: string | null }>(
+      `SELECT numero_item, nombre_item FROM ordenes_produccion WHERE id = $1 AND proyecto_id = $2`, [opId, proyectoId])
+    if (!op[0]) return { ok: false, error: 'el ítem no pertenece a este proyecto' }
+    etiqueta = `Ítem ${op[0].numero_item}${op[0].nombre_item ? ` · ${op[0].nombre_item}` : ''}`
+  }
+
+  const punch = await crearPunchItem(runner, proyectoId, descripcion, null, fotoPath, usuarioId,
+    clientId, null, opId, 'inspeccion')
+  if (opId !== null) await marcarObservado(runner, proyectoId, opId, usuarioId)
+
   const ref = `obra:${proyectoId}:${clientId ?? Date.now()}`
-  const cuerpo = `Reporte de obra${usuario ? ` — ${usuario}` : ''}:\n\n${descripcion}` +
+  const cuerpo = `Daño reportado en obra${usuarioEmail ? ` — ${usuarioEmail}` : ''}` +
+    (etiqueta ? `\n${etiqueta}` : '') +
+    `\n\n${descripcion}\n\nAgregado al punch list (#${punch.id}).` +
     (fotoUrl ? `\n\nFoto: ${fotoUrl}` : '')
 
   await runner.query(
     `INSERT INTO tareas (area, title, description, priority, from_email, subject, source_email_id, origen, source_ref)
        VALUES ('administracion',$1,$2,'high','sistema@centralmillwork.com',$3,NULL,'sistema',$4)
      ON CONFLICT (source_ref) WHERE origen='sistema' AND source_ref IS NOT NULL DO NOTHING`,
-    [`Reporte de obra: ${p[0].codigo} — ${p[0].nombre}`,
+    [`Daño en obra: ${p[0].codigo}${etiqueta ? ` — ${etiqueta}` : ''}`,
      cuerpo,
      `Reporte de obra: ${p[0].codigo}`,
      ref])
+  return { ok: true, punchId: punch.id }
+}
+
+// ── FIRMA DE VISITA (presencia del cliente; NO cierra la entrega) ─────────────
+// Decisión Chali 2026-12-07: la firma significa que alguien del cliente estuvo en la
+// visita; puede haber muchas antes de terminar. La entrega (I-07) se cierra aparte con
+// registrarSignoff, cuando el punch list quedó en cero. Cada firma avisa al PM.
+export interface FirmaVisita { id: number; nombre_cliente: string | null; nota: string | null; firma_url: string | null; created_at: string }
+
+export async function registrarFirmaVisita(
+  runner: QueryRunner, proyectoId: number, nombreCliente: string | null, firmaPath: string | null,
+  firmaUrl: string | null, nota: string | null, clientId: string | null,
+  usuarioId: string | null, usuarioEmail: string | null
+): Promise<{ ok: boolean; error?: string }> {
+  const { rows: p } = await runner.query<{ codigo: string; nombre: string }>(
+    `SELECT codigo, nombre FROM proyectos WHERE id = $1`, [proyectoId])
+  if (!p[0]) return { ok: false, error: 'Proyecto no encontrado' }
+  const { rows: ins } = await runner.query<{ id: number }>(
+    `INSERT INTO schedule_firmas_visita (proyecto_id, nombre_cliente, firma, nota, client_id, created_by)
+       VALUES ($1,$2,$3,$4,$5,$6)
+     ON CONFLICT (client_id) WHERE client_id IS NOT NULL DO NOTHING
+     RETURNING id`,
+    [proyectoId, nombreCliente, firmaPath, nota, clientId, usuarioId])
+  if (!ins[0]) return { ok: true }   // reintento de la cola offline: ya estaba
+
+  const { rows: pu } = await runner.query<{ abiertos: number }>(
+    `SELECT COUNT(*) FILTER (WHERE estado = 'abierto')::int AS abiertos
+       FROM schedule_punch_items WHERE proyecto_id = $1`, [proyectoId])
+  const cuerpo = `Visita firmada por ${nombreCliente || 'el cliente'}` +
+    (usuarioEmail ? ` (registró ${usuarioEmail})` : '') +
+    `\nPendientes abiertos en el punch list: ${pu[0]?.abiertos ?? 0}` +
+    (nota ? `\n\n${nota}` : '') +
+    (firmaUrl ? `\n\nFirma: ${firmaUrl}` : '')
+  await runner.query(
+    `INSERT INTO tareas (area, title, description, priority, from_email, subject, source_email_id, origen, source_ref)
+       VALUES ('administracion',$1,$2,'medium','sistema@centralmillwork.com',$3,NULL,'sistema',$4)
+     ON CONFLICT (source_ref) WHERE origen='sistema' AND source_ref IS NOT NULL DO NOTHING`,
+    [`Visita firmada: ${p[0].codigo} — ${nombreCliente || 'cliente'}`, cuerpo,
+     `Reporte de obra: ${p[0].codigo}`, `visita:${proyectoId}:${ins[0].id}`])
   return { ok: true }
+}
+
+export async function listFirmasVisita(runner: QueryRunner, proyectoId: number): Promise<FirmaVisita[]> {
+  const { rows } = await runner.query<{ id: number; nombre_cliente: string | null; nota: string | null; firma: string | null; created_at: string }>(
+    `SELECT id, nombre_cliente, nota, firma, to_char(created_at,'YYYY-MM-DD HH24:MI') AS created_at
+       FROM schedule_firmas_visita WHERE proyecto_id = $1 ORDER BY created_at DESC, id DESC`, [proyectoId])
+  return Promise.all(rows.map(async (r) => ({
+    id: r.id, nombre_cliente: r.nombre_cliente, nota: r.nota, firma_url: await signed(r.firma), created_at: r.created_at,
+  })))
 }
