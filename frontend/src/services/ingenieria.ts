@@ -183,12 +183,16 @@ export interface EstadoInstalacion {
 export interface InstalacionItem {
   op_id: number; numero_orden: string; numero_item: string; cantidad: number; unidad: string | null
   op_status: string; instalado: boolean; foto_url: string | null; nota: string | null; instalado_at: string | null
+  nombre_item: string | null; resultado: 'ok' | 'observado' | null; punch_abiertos: number; fotos: string[]
 }
 export interface InstalacionPunch {
   id: number; descripcion: string; area: string | null; estado: string
   foto_problema_url: string | null; foto_resuelto_url: string | null; created_at: string
+  nota_resuelto: string | null; op_id: number | null; numero_item: string | null; nombre_item: string | null
+  tipo: 'dano' | 'imperfeccion' | 'error_instalacion' | null
 }
-export interface InstalacionDetalle { items: InstalacionItem[]; punch: InstalacionPunch[] }
+export interface InstalacionFirma { id: number; nombre_cliente: string | null; nota: string | null; firma_url: string | null; created_at: string }
+export interface InstalacionDetalle { items: InstalacionItem[]; punch: InstalacionPunch[]; firmas?: InstalacionFirma[] }
 // Escritorio por rol: tu próxima tarea desbloqueada, cross-project.
 export interface EscritorioTarea {
   id: number; proyecto_ext: string | null; proyecto_id: number | null; nombre: string; tipo_clave: string | null

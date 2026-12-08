@@ -1,8 +1,10 @@
 import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { HardHat, Check, Loader2, PenLine } from 'lucide-react'
+import { HardHat, Check, Loader2, PenLine, Eye } from 'lucide-react'
 import toast from 'react-hot-toast'
 import api from '@/services/api'
+import { ingenieriaService, type InstalacionDetalle } from '@/services/ingenieria'
+import InstalacionPanel from './InstalacionPanel'
 
 // Escritorio del PM — Novedades de obra (Chali 2026-12-07). Lo que Campo registra en la
 // obra llega acá, NO al menú Tareas (se va a quitar):
@@ -56,6 +58,14 @@ export default function NovedadesObraPM() {
     staleTime: 0,
   })
   const avisos = data?.data ?? []
+  // "Ver todo": abre el detalle completo de la inspección del proyecto (lo que queda
+  // después de marcar Visto).
+  const [panel, setPanel] = useState<{ codigo: string; det: InstalacionDetalle | null } | null>(null)
+  async function verTodo(codigo: string) {
+    setPanel({ codigo, det: null })
+    try { setPanel({ codigo, det: (await ingenieriaService.instalacionDetalle(codigo)).data }) }
+    catch { toast.error('No se pudo cargar el detalle'); setPanel(null) }
+  }
 
   const visto = useMutation({
     mutationFn: (id: number) => api.post(`/schedule/obra-avisos/${id}/visto`),
@@ -85,6 +95,10 @@ export default function NovedadesObraPM() {
                   </div>
                   <div className="text-[11px] text-stone-400 mt-0.5">{a.created_at}{c.usuario ? ` · ${c.usuario}` : ''}</div>
                 </div>
+                <button onClick={() => verTodo(a.proyecto_codigo)}
+                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 hover:bg-stone-50 text-stone-600 text-xs font-semibold px-3 py-1.5 shrink-0">
+                  <Eye size={14} /> Ver todo
+                </button>
                 <button onClick={() => visto.mutate(a.id)} disabled={visto.isPending}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 hover:bg-stone-50 disabled:opacity-50 text-stone-600 text-xs font-semibold px-3 py-1.5 shrink-0">
                   {visto.isPending ? <Loader2 className="animate-spin" size={14} /> : <Check size={14} />} Visto
@@ -149,6 +163,7 @@ export default function NovedadesObraPM() {
           )
         })}
       </div>
+      {panel && <InstalacionPanel det={panel.det} busy={!panel.det} proyecto={panel.codigo} onClose={() => setPanel(null)} />}
     </div>
   )
 }
