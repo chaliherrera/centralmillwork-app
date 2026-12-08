@@ -15,7 +15,7 @@ import pool from '../../../db/pool'
 import { supabase, supabaseEnabled, SUPABASE_BUCKET } from '../../../utils/supabase'
 import { recomputeScheduleForProyecto } from './recompute'
 import { bloqueoPorPredecesores } from './gates'
-import { marcarObservado } from './installitems'
+import { marcarObservado, registrarEnvioItem } from './installitems'
 
 type QueryRunner = PoolClient | typeof pool
 const SIGNED_TTL = 3600
@@ -109,6 +109,14 @@ export interface PunchItem {
   // Ítem en el que se encontró el daño (null = no es de un ítem, ej. una pared).
   op_id: number | null; numero_item: string | null; nombre_item: string | null
   origen: 'manual' | 'inspeccion'
+  tipo: TipoObservacion | null
+}
+
+// Tipo de observación del punch list (Chali 2026-12-07: no todo es "daño").
+export type TipoObservacion = 'dano' | 'imperfeccion' | 'error_instalacion'
+export const TIPOS_OBSERVACION: TipoObservacion[] = ['dano', 'imperfeccion', 'error_instalacion']
+const TIPO_LABEL: Record<TipoObservacion, string> = {
+  dano: 'Daño', imperfeccion: 'Imperfección', error_instalacion: 'Error de instalación',
 }
 
 export async function crearPunchItem(
@@ -117,15 +125,15 @@ export async function crearPunchItem(
   // Cola offline: clientId = idempotency key del teléfono (reintento no duplica);
   // clientTs = hora real en que se creó en obra (no la hora en que volvió la señal).
   clientId: string | null = null, clientTs: string | null = null,
-  opId: number | null = null, origen: 'manual' | 'inspeccion' = 'manual'
+  opId: number | null = null, origen: 'manual' | 'inspeccion' = 'manual', tipo: TipoObservacion | null = null
 ): Promise<{ id: number }> {
   const { rows } = await runner.query<{ id: number }>(
-    `INSERT INTO schedule_punch_items (proyecto_id, descripcion, area, foto_problema, created_by, client_id, created_at, op_id, origen)
-       VALUES ($1,$2,$3,$4,$5,$6, COALESCE($7::timestamptz, NOW()), $8, $9)
+    `INSERT INTO schedule_punch_items (proyecto_id, descripcion, area, foto_problema, created_by, client_id, created_at, op_id, origen, tipo)
+       VALUES ($1,$2,$3,$4,$5,$6, COALESCE($7::timestamptz, NOW()), $8, $9, $10)
      ON CONFLICT (client_id) WHERE client_id IS NOT NULL
        DO UPDATE SET descripcion = schedule_punch_items.descripcion
      RETURNING id`,
-    [proyectoId, descripcion, area, fotoProblema, usuarioId, clientId, clientTs, opId, origen])
+    [proyectoId, descripcion, area, fotoProblema, usuarioId, clientId, clientTs, opId, origen, tipo])
   return { id: rows[0].id }
 }
 
@@ -166,10 +174,11 @@ export async function listPunch(runner: QueryRunner, proyectoId: number): Promis
     id: number; descripcion: string; area: string | null; estado: string
     foto_problema: string | null; foto_resuelto: string | null; nota_resuelto: string | null; created_at: string
     op_id: number | null; numero_item: string | null; nombre_item: string | null; origen: 'manual' | 'inspeccion'
+    tipo: TipoObservacion | null
   }>(
     `SELECT pi.id, pi.descripcion, pi.area, pi.estado, pi.foto_problema, pi.foto_resuelto, pi.nota_resuelto,
             to_char(pi.created_at,'YYYY-MM-DD') AS created_at,
-            pi.op_id, op.numero_item, op.nombre_item, pi.origen
+            pi.op_id, op.numero_item, op.nombre_item, pi.origen, pi.tipo
        FROM schedule_punch_items pi
        LEFT JOIN ordenes_produccion op ON op.id = pi.op_id
       WHERE pi.proyecto_id = $1 ORDER BY pi.created_at DESC, pi.id DESC`, [proyectoId])
@@ -177,7 +186,7 @@ export async function listPunch(runner: QueryRunner, proyectoId: number): Promis
     id: r.id, descripcion: r.descripcion, area: r.area, estado: r.estado,
     foto_problema_url: await signed(r.foto_problema), foto_resuelto_url: await signed(r.foto_resuelto),
     nota_resuelto: r.nota_resuelto, created_at: r.created_at,
-    op_id: r.op_id, numero_item: r.numero_item, nombre_item: r.nombre_item, origen: r.origen,
+    op_id: r.op_id, numero_item: r.numero_item, nombre_item: r.nombre_item, origen: r.origen, tipo: r.tipo,
   })))
 }
 
@@ -228,7 +237,8 @@ export async function registrarSignoff(
 export async function crearReporteObra(
   runner: QueryRunner, proyectoId: number, descripcion: string,
   fotoPath: string | null, fotoUrl: string | null, clientId: string | null,
-  usuarioEmail: string | null, usuarioId: string | null = null, opId: number | null = null
+  usuarioEmail: string | null, usuarioId: string | null = null, opId: number | null = null,
+  tipo: TipoObservacion | null = null
 ): Promise<{ ok: boolean; error?: string; punchId?: number }> {
   const { rows: p } = await runner.query<{ codigo: string; nombre: string }>(
     `SELECT codigo, nombre FROM proyectos WHERE id = $1`, [proyectoId])
@@ -243,11 +253,11 @@ export async function crearReporteObra(
   }
 
   const punch = await crearPunchItem(runner, proyectoId, descripcion, null, fotoPath, usuarioId,
-    clientId, null, opId, 'inspeccion')
+    clientId, null, opId, 'inspeccion', tipo)
   if (opId !== null) await marcarObservado(runner, proyectoId, opId, usuarioId)
 
   const ref = `obra:${proyectoId}:${clientId ?? Date.now()}`
-  const cuerpo = `Daño reportado en obra${usuarioEmail ? ` — ${usuarioEmail}` : ''}` +
+  const cuerpo = `${tipo ? TIPO_LABEL[tipo] : 'Observación'} reportada en obra${usuarioEmail ? ` — ${usuarioEmail}` : ''}` +
     (etiqueta ? `\n${etiqueta}` : '') +
     `\n\n${descripcion}\n\nAgregado al punch list (#${punch.id}).` +
     (fotoUrl ? `\n\nFoto: ${fotoUrl}` : '')
@@ -256,7 +266,7 @@ export async function crearReporteObra(
     `INSERT INTO tareas (area, title, description, priority, from_email, subject, source_email_id, origen, source_ref)
        VALUES ('administracion',$1,$2,'high','sistema@centralmillwork.com',$3,NULL,'sistema',$4)
      ON CONFLICT (source_ref) WHERE origen='sistema' AND source_ref IS NOT NULL DO NOTHING`,
-    [`Daño en obra: ${p[0].codigo}${etiqueta ? ` — ${etiqueta}` : ''}`,
+    [`${tipo ? TIPO_LABEL[tipo] : 'Observación'} en obra: ${p[0].codigo}${etiqueta ? ` — ${etiqueta}` : ''}`,
      cuerpo,
      `Reporte de obra: ${p[0].codigo}`,
      ref])
@@ -309,4 +319,85 @@ export async function listFirmasVisita(runner: QueryRunner, proyectoId: number):
   return Promise.all(rows.map(async (r) => ({
     id: r.id, nombre_cliente: r.nombre_cliente, nota: r.nota, firma_url: await signed(r.firma), created_at: r.created_at,
   })))
+}
+
+// ── RESUMEN POR ÍTEM AL PM ─────────────────────────────────────────────────────
+// Chali 2026-12-07: al PM le llega la información POR ÍTEM, no foto por foto. Campo
+// termina el ítem → una sola tarea con las fotos y observaciones NUEVAS desde el último
+// envío (y las que se arreglaron). La primera vez = "Ítem inspeccionado"; las
+// siguientes (ej. próxima visita, revisión de arreglos) = "Ítem actualizado".
+function pubUrl(path: string | null): string | null {
+  if (!path || !supabaseEnabled || !supabase) return null
+  return supabase.storage.from(SUPABASE_BUCKET).getPublicUrl(path).data.publicUrl ?? null
+}
+
+export async function enviarResumenItem(
+  runner: QueryRunner, proyectoId: number, opId: number, usuarioId: string | null,
+  usuarioEmail: string | null, clientId: string | null
+): Promise<{ ok: boolean; error?: string; abiertas?: number }> {
+  const { rows: info } = await runner.query<{ codigo: string; numero_item: string; nombre_item: string | null }>(
+    `SELECT p.codigo, op.numero_item, op.nombre_item
+       FROM ordenes_produccion op JOIN proyectos p ON p.id = op.proyecto_id
+      WHERE op.id = $1 AND op.proyecto_id = $2`, [opId, proyectoId])
+  if (!info[0]) return { ok: false, error: 'el item no pertenece a este proyecto' }
+  const r = await registrarEnvioItem(runner, proyectoId, opId, usuarioId)
+  if (!r.ok) return { ok: false, error: r.error }
+  const desde = r.prevEnviado   // null = primer envío → todo
+
+  const { rows: fotos } = await runner.query<{ filename: string }>(
+    `SELECT filename FROM (
+       SELECT foto AS filename, instalado_at AS created_at FROM schedule_install_items
+        WHERE proyecto_id = $1 AND op_id = $2 AND foto IS NOT NULL
+       UNION ALL
+       SELECT filename, created_at FROM schedule_install_item_fotos WHERE proyecto_id = $1 AND op_id = $2
+     ) f WHERE $3::timestamptz IS NULL OR f.created_at > $3::timestamptz ORDER BY created_at`,
+    [proyectoId, opId, desde])
+  const { rows: nuevas } = await runner.query<{ id: number; tipo: TipoObservacion | null; descripcion: string; foto_problema: string | null }>(
+    `SELECT id, tipo, descripcion, foto_problema FROM schedule_punch_items
+      WHERE proyecto_id = $1 AND op_id = $2 AND ($3::timestamptz IS NULL OR created_at > $3::timestamptz)
+      ORDER BY created_at, id`, [proyectoId, opId, desde])
+  const { rows: arregladas } = await runner.query<{ id: number; descripcion: string; nota_resuelto: string | null; foto_resuelto: string | null }>(
+    `SELECT id, descripcion, nota_resuelto, foto_resuelto FROM schedule_punch_items
+      WHERE proyecto_id = $1 AND op_id = $2 AND estado = 'resuelto'
+        AND $3::timestamptz IS NOT NULL AND resolved_at > $3::timestamptz
+      ORDER BY resolved_at, id`, [proyectoId, opId, desde])
+  const { rows: ab } = await runner.query<{ n: number }>(
+    `SELECT COUNT(*)::int AS n FROM schedule_punch_items WHERE proyecto_id = $1 AND op_id = $2 AND estado = 'abierto'`,
+    [proyectoId, opId])
+  const abiertas = ab[0]?.n ?? 0
+
+  const etiqueta = `Ítem ${info[0].numero_item}${info[0].nombre_item ? ` · ${info[0].nombre_item}` : ''}`
+  const lineas: string[] = [
+    `${desde ? 'Actualización' : 'Inspección'} de ${etiqueta}${usuarioEmail ? ` — ${usuarioEmail}` : ''}`,
+    abiertas === 0 ? 'Estado: OK, sin observaciones abiertas.' : `Estado: con ${abiertas} observación(es) abierta(s) en el punch list.`,
+  ]
+  if (nuevas.length) {
+    lineas.push('', `Observaciones nuevas (${nuevas.length}):`)
+    for (const o of nuevas) {
+      const u = pubUrl(o.foto_problema)
+      lineas.push(`• [${o.tipo ? TIPO_LABEL[o.tipo] : 'Observación'}] ${o.descripcion} (#${o.id})${u ? `\n  Foto: ${u}` : ''}`)
+    }
+  }
+  if (arregladas.length) {
+    lineas.push('', `Arregladas (${arregladas.length}):`)
+    for (const o of arregladas) {
+      const u = pubUrl(o.foto_resuelto)
+      lineas.push(`• ${o.descripcion} (#${o.id})${o.nota_resuelto ? ` — ${o.nota_resuelto}` : ''}${u ? `\n  Foto: ${u}` : ''}`)
+    }
+  }
+  const urls = fotos.map((f) => pubUrl(f.filename)).filter((u): u is string => !!u)
+  if (urls.length) {
+    lineas.push('', `Fotos de inspección (${urls.length}):`)
+    for (const u of urls) lineas.push(`Foto: ${u}`)
+  }
+  if (!nuevas.length && !arregladas.length && !urls.length) lineas.push('', 'Sin fotos ni observaciones nuevas desde el último envío.')
+
+  await runner.query(
+    `INSERT INTO tareas (area, title, description, priority, from_email, subject, source_email_id, origen, source_ref)
+       VALUES ('administracion',$1,$2,$3,'sistema@centralmillwork.com',$4,NULL,'sistema',$5)
+     ON CONFLICT (source_ref) WHERE origen='sistema' AND source_ref IS NOT NULL DO NOTHING`,
+    [`${desde ? 'Ítem actualizado' : 'Ítem inspeccionado'}: ${info[0].codigo} — ${etiqueta}${abiertas ? ` (${abiertas} abierta(s))` : ' · OK'}`,
+     lineas.join('\n'), abiertas ? 'high' : 'medium',
+     `Reporte de obra: ${info[0].codigo}`, `item:${proyectoId}:${opId}:${clientId ?? Date.now()}`])
+  return { ok: true, abiertas }
 }

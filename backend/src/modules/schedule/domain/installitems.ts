@@ -137,6 +137,32 @@ export async function marcarInstalado(
   return { ok: true }
 }
 
+/** Campo TERMINA el ítem: queda inspeccionado (ok si no tiene observaciones abiertas,
+ *  'observado' si tiene) y se marca hasta cuándo ya se le envió al PM. Devuelve el
+ *  envío anterior (null = primera vez) para armar el resumen solo con lo nuevo. */
+export async function registrarEnvioItem(
+  runner: QueryRunner, proyectoId: number, opId: number, usuarioId: string | null
+): Promise<{ ok: boolean; error?: string; prevEnviado: string | null }> {
+  const { rows } = await runner.query<{ id: number }>(
+    `SELECT id FROM ordenes_produccion WHERE id = $1 AND proyecto_id = $2`, [opId, proyectoId])
+  if (!rows[0]) return { ok: false, error: 'el item no pertenece a este proyecto', prevEnviado: null }
+  const { rows: prev } = await runner.query<{ enviado_at: string | null }>(
+    `SELECT enviado_at::text FROM schedule_install_items WHERE proyecto_id = $1 AND op_id = $2`, [proyectoId, opId])
+  await runner.query(
+    `INSERT INTO schedule_install_items (proyecto_id, op_id, instalado_por, resultado, enviado_at)
+       VALUES ($1,$2,$3,
+               CASE WHEN EXISTS (SELECT 1 FROM schedule_punch_items pi
+                                  WHERE pi.proyecto_id = $1 AND pi.op_id = $2 AND pi.estado = 'abierto')
+                    THEN 'observado' ELSE 'ok' END, NOW())
+     ON CONFLICT (proyecto_id, op_id) DO UPDATE
+       SET resultado = EXCLUDED.resultado, enviado_at = NOW(),
+           instalado_por = COALESCE(schedule_install_items.instalado_por, EXCLUDED.instalado_por)`,
+    [proyectoId, opId, usuarioId])
+  await sincronizarI05(runner, proyectoId)
+  await recomputeScheduleForProyecto(runner, proyectoId, 'op')
+  return { ok: true, prevEnviado: prev[0]?.enviado_at ?? null }
+}
+
 /** Un daño reportado en el ítem lo deja inspeccionado como 'observado' (sin pisar foto/nota). */
 export async function marcarObservado(
   runner: QueryRunner, proyectoId: number, opId: number, usuarioId: string | null

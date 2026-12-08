@@ -6,7 +6,7 @@ import * as FileSystem from 'expo-file-system/legacy'
 import * as Sharing from 'expo-sharing'
 import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { scheduleService, InstallProyecto, PunchItem, InstallItem, FirmaVisita } from '../services/schedule'
+import { scheduleService, InstallProyecto, PunchItem, InstallItem, FirmaVisita, tipoLabel } from '../services/schedule'
 import { tomarFoto, etiquetaItem } from '../utils/tomarFoto'
 import SignaturePad from '../components/SignaturePad'
 import OutboxBanner, { useOutbox } from '../components/OutboxBanner'
@@ -96,48 +96,10 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
   const totalItems = items.length
   const inspeccionados = items.filter((i) => i.instalado).length
 
-  const verificarItem = async (item: InstallItem) => {
-    setBusy(`item-${item.op_id}`)
-    try {
-      const r = await scheduleService.marcarItem(proyecto.proyecto_id, item.op_id)
-      onChanged()
-      if (r.queued) Alert.alert('Guardado sin señal', 'Se marcará al reconectar.')
-      else { await recargar(); setToast(`${etiquetaItem(item.numero_item, item.nombre_item)} verificado`) }
-    } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'No se pudo marcar el ítem')
-    } finally { setBusy(null) }
-  }
-
-  const reportarDano = (item?: InstallItem) => nav.navigate('ReporteObra', {
+  const abrirItem = (opId: number) => nav.navigate('ItemInspeccion', { proyecto, opId })
+  const observacionGeneral = () => nav.navigate('ReporteObra', {
     proyectoId: proyecto.proyecto_id, codigo: proyecto.codigo, nombre: proyecto.nombre,
-    ...(item ? { opId: item.op_id, itemLabel: etiquetaItem(item.numero_item, item.nombre_item) } : {}),
   })
-
-  const agregarFoto = async (item: InstallItem) => {
-    const uri = await tomarFoto()
-    if (!uri) return
-    setBusy(`foto-${item.op_id}`)
-    try {
-      const r = await scheduleService.agregarFotoItem(proyecto.proyecto_id, item.op_id, uri)
-      onChanged()
-      if (r.queued) Alert.alert('Guardado sin señal', 'La foto se enviará al reconectar.')
-      else await recargar()
-    } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'No se pudo agregar la foto')
-    } finally { setBusy(null) }
-  }
-
-  const desmarcarItem = (item: InstallItem) => {
-    Alert.alert('Deshacer', `¿Volver "${etiquetaItem(item.numero_item, item.nombre_item)}" a sin inspeccionar?`, [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Sí', onPress: async () => {
-        setBusy(`item-${item.op_id}`)
-        try { await scheduleService.desmarcarItem(proyecto.proyecto_id, item.op_id); await recargar(); onChanged() }
-        catch (err: any) { Alert.alert('Error', err?.response?.data?.message || 'No se pudo deshacer') }
-        finally { setBusy(null) }
-      } },
-    ])
-  }
 
   // ── Punch list ──────────────────────────────────────────────────────────────
   const agregarPunch = async (conFoto: boolean) => {
@@ -240,9 +202,9 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
             <Icon name="doc" size={17} color={color.muted} strokeWidth={1.8} />
             <Text style={styles.accText}>Planos</Text>
           </Pressable>
-          <Pressable onPress={() => reportarDano()} style={({ pressed }) => [styles.accBtn, pressed && { opacity: 0.6 }]}>
+          <Pressable onPress={observacionGeneral} style={({ pressed }) => [styles.accBtn, pressed && { opacity: 0.6 }]}>
             <Icon name="alert" size={17} color={color.coral} strokeWidth={1.8} />
-            <Text style={styles.accText}>Reportar daño</Text>
+            <Text style={styles.accText}>Observación general</Text>
           </Pressable>
         </View>
 
@@ -262,52 +224,29 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
           <Text style={styles.hint}>Tomá una foto de llegada para arrancar (queda con tu ubicación).</Text>
         )}
 
-        {/* 2. Inspección por ítem */}
+        {/* 2. Inspección por ítem: cada ítem se abre y se inspecciona en su pantalla */}
         <SectionHeader title="Inspección por ítem" count={totalItems > 0 ? `${inspeccionados}/${totalItems}` : undefined} style={styles.section} />
         {!i04 ? <Text style={styles.hint}>Primero hacé el check-in.</Text> : totalItems === 0 ? (
           <Text style={styles.hint}>Este proyecto no tiene ítems cargados.</Text>
         ) : (
           <View>
-            <Text style={styles.hint}>Verificá cada ítem instalado. Si encontrás un daño o una falla, tocá "Daño": entra al punch list y le llega al PM.</Text>
-            {items.map((item) => {
-              const cargando = busy === `item-${item.op_id}`
-              const subiendo = busy === `foto-${item.op_id}`
-              const observado = item.resultado === 'observado' || item.punch_abiertos > 0
-              return (
-                <View key={item.op_id} style={styles.itemRow}>
-                  <View style={styles.itemMain}>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.itemName}>{etiquetaItem(item.numero_item, item.nombre_item)}</Text>
-                      <Text style={styles.itemMeta}>{item.cantidad} {item.unidad || 'u.'} · {item.numero_orden}</Text>
-                      {item.instalado ? (
-                        <View style={{ marginTop: 6 }}>
-                          {observado
-                            ? <StatusDot colorOverride={color.coral} label={`Con observaciones${item.punch_abiertos ? ` · ${item.punch_abiertos} pendiente(s)` : ''}`} />
-                            : <StatusDot colorOverride={color.green} label={item.instalado_at ? `Verificado ${item.instalado_at}` : 'Verificado'} />}
-                        </View>
-                      ) : null}
-                    </View>
+            <Text style={styles.hint}>Entrá a cada ítem: sacá fotos, registrá observaciones y terminalo para enviarlo al PM.</Text>
+            {items.map((item) => (
+              <Pressable key={item.op_id} onPress={() => abrirItem(item.op_id)} style={({ pressed }) => [styles.itemNav, pressed && { opacity: 0.6 }]}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.itemName}>{etiquetaItem(item.numero_item, item.nombre_item)}</Text>
+                  <Text style={styles.itemMeta}>{item.numero_orden}{item.fotos.length ? ` · ${item.fotos.length} foto(s)` : ''}</Text>
+                  <View style={{ marginTop: 6 }}>
+                    {!item.instalado
+                      ? <StatusDot colorOverride={color.muted} label="Sin inspeccionar" />
+                      : item.punch_abiertos > 0
+                        ? <StatusDot colorOverride={color.coral} label={`Inspeccionado · ${item.punch_abiertos} observación(es) abierta(s)`} />
+                        : <StatusDot colorOverride={color.green} label="Inspeccionado OK" />}
                   </View>
-                  <View style={styles.itemBtns}>
-                    <SmallBtn label="Daño" tone="coral" disabled={!i04} onPress={() => reportarDano(item)} />
-                    {item.instalado ? (
-                      <SmallBtn label="Deshacer" tone="ghost" loading={cargando} onPress={() => desmarcarItem(item)} />
-                    ) : (
-                      <SmallBtn label="Verificado OK" tone="gold" loading={cargando} disabled={!i04} onPress={() => verificarItem(item)} />
-                    )}
-                  </View>
-                  {item.instalado ? (
-                    <View style={styles.thumbs}>
-                      {item.fotos.map((f, i) => <Image key={`${item.op_id}-${i}`} source={{ uri: f }} style={styles.thumb} />)}
-                      <Pressable style={styles.addThumb} onPress={() => agregarFoto(item)} disabled={subiendo}>
-                        <Icon name={subiendo ? 'refresh' : 'plus'} size={16} color={color.gold} strokeWidth={2} />
-                      </Pressable>
-                    </View>
-                  ) : null}
-                  <Divider style={{ marginTop: 14 }} />
                 </View>
-              )
-            })}
+                <Icon name="chevron" size={16} color="#6E665C" strokeWidth={1.8} />
+              </Pressable>
+            ))}
           </View>
         )}
 
@@ -328,10 +267,10 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
           ) : null}
         </View>
         {punch.length === 0 ? <Text style={styles.hint}>Sin pendientes cargados.</Text> : punch.map((item) => (
-          <Pressable key={item.id} onPress={() => abrirResolver(item)} style={({ pressed }) => [styles.punchRow, pressed && { opacity: 0.6 }]}>
+          <Pressable key={item.id} onPress={() => (item.op_id ? abrirItem(item.op_id) : abrirResolver(item))} style={({ pressed }) => [styles.punchRow, pressed && { opacity: 0.6 }]}>
             {item.foto_problema_url ? <Image source={{ uri: item.foto_problema_url }} style={styles.punchThumb} /> : <View style={[styles.punchThumb, { backgroundColor: color.stripeA }]} />}
             <View style={{ flex: 1, minWidth: 0 }}>
-              {item.op_id ? <Text style={styles.punchItemTag}>{etiquetaItem(item.numero_item, item.nombre_item)}</Text> : null}
+              <Text style={styles.punchItemTag}>{item.op_id ? `${etiquetaItem(item.numero_item, item.nombre_item)} · ` : ''}{tipoLabel(item.tipo)}</Text>
               <Text style={styles.punchDesc} numberOfLines={2}>{item.descripcion}</Text>
               {item.area ? <Text style={styles.itemMeta}>{item.area}</Text> : null}
               <View style={{ marginTop: 6 }}><StatusDot estado={item.estado} /></View>
@@ -461,7 +400,7 @@ const styles = StyleSheet.create({
   smallGold: { backgroundColor: color.gold },
   smallGhost: { borderWidth: StyleSheet.hairlineWidth * 2, borderColor: 'rgba(245,240,232,0.2)' },
   smallCoral: { borderWidth: StyleSheet.hairlineWidth * 2, borderColor: color.coral },
-  itemBtns: { flexDirection: 'row', justifyContent: 'flex-end', gap: 10, marginTop: 10 },
+  itemNav: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.line },
   punchItemTag: { fontFamily: font.bodySemi, fontSize: size.status, color: color.gold, marginBottom: 3 },
   firmaRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.line },
   firmaImg: { width: 72, height: 44, borderRadius: 6, backgroundColor: '#F5F0E8' },

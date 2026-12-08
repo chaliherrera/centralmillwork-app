@@ -15,6 +15,7 @@ export type RootStackParamList = {
   Buscar: undefined
   Instalacion: undefined
   InstallDetail: { proyecto: InstallProyecto }
+  ItemInspeccion: { proyecto: InstallProyecto; opId: number }
   ReporteObra: { proyectoId: number; codigo: string; nombre: string; opId?: number; itemLabel?: string }
   PlanosObra: { proyectoId: number; codigo: string }
   // Consola Admin

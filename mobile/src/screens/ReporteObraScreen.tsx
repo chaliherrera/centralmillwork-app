@@ -1,18 +1,18 @@
-import React, { useEffect, useState } from 'react'
+import React, { useState } from 'react'
 import { View, Text, StyleSheet, Alert, Image, ScrollView, Pressable } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { scheduleService, InstallItem } from '../services/schedule'
+import { scheduleService, TipoObservacion, TIPOS_OBSERVACION } from '../services/schedule'
 import type { RootStackParamList } from '../navigation/types'
-import { tomarFoto, etiquetaItem } from '../utils/tomarFoto'
-import { Screen, Toolbar, Field, PrimaryButton, Icon, color, font, size, space } from '../ui'
+import { tomarFoto } from '../utils/tomarFoto'
+import { Screen, Toolbar, Field, PrimaryButton, Icon, Chips, color, font, size, space } from '../ui'
 
 type Nav = NativeStackNavigationProp<RootStackParamList>
 
-// Daño encontrado al inspeccionar → entra al punch list (atado al ítem) y le llega al PM.
-// Se abre desde el botón de cada ítem (ítem ya elegido) o desde arriba (elegir ítem o
-// "No es de un ítem", ej. una pared o el piso).
+// Observación GENERAL de la obra (lo que no es de un ítem: una pared, el piso, accesos).
+// Entra al punch list y le llega al PM. Las observaciones de un ítem se cargan adentro
+// del ítem (ItemInspeccionScreen) y viajan al PM en el resumen del ítem.
 export default function ReporteObraScreen() {
   const nav = useNavigation<Nav>()
   const insets = useSafeAreaInsets()
@@ -20,14 +20,8 @@ export default function ReporteObraScreen() {
   const [descripcion, setDescripcion] = useState('')
   const [foto, setFoto] = useState<string | null>(null)
   const [enviando, setEnviando] = useState(false)
-  const [items, setItems] = useState<InstallItem[]>([])
-  const [opId, setOpId] = useState<number | null>(params.opId ?? null)
-  const fijo = params.opId != null
-
-  useEffect(() => {
-    if (fijo) return
-    scheduleService.getItems(params.proyectoId).then(setItems).catch(() => setItems([]))
-  }, [fijo, params.proyectoId])
+  const [tipo, setTipo] = useState<TipoObservacion>('dano')
+  const opId = params.opId ?? null
 
   const sacarFoto = async () => {
     const uri = await tomarFoto()
@@ -36,10 +30,11 @@ export default function ReporteObraScreen() {
 
   const enviar = async () => {
     const desc = descripcion.trim()
-    if (!desc) { Alert.alert('Falta descripción', 'Describí el daño o la falla.'); return }
+    if (!desc) { Alert.alert('Falta descripción', 'Describí qué encontraste.'); return }
+    if (!foto) { Alert.alert('Falta la foto', 'Sacá una foto de lo que encontraste.'); return }
     setEnviando(true)
     try {
-      const r = await scheduleService.reporteObra(params.proyectoId, desc, foto || undefined, opId ?? undefined)
+      const r = await scheduleService.reporteObra(params.proyectoId, desc, foto, opId ?? undefined, tipo)
       Alert.alert(
         r.queued ? 'Guardado sin señal' : 'Agregado al punch list',
         r.queued ? 'Se enviará al reconectar.' : `Quedó en el punch list y se avisó al PM de ${params.codigo}.`,
@@ -52,22 +47,12 @@ export default function ReporteObraScreen() {
 
   return (
     <Screen edges={['bottom']}>
-      <Toolbar title="Reportar daño" subtitle={`${params.codigo} · ${params.nombre}`} onBack={() => nav.goBack()} />
+      <Toolbar title="Observación general" subtitle={`${params.codigo} · ${params.nombre}`} onBack={() => nav.goBack()} />
       <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + 62 }]} showsVerticalScrollIndicator={false}>
-        <Text style={styles.aviso}>El daño entra al punch list y le llega al PM del proyecto con la foto.</Text>
+        <Text style={styles.aviso}>Para lo que no es de un ítem (una pared, el piso, accesos). Entra al punch list y le llega al PM. Lo de un ítem se carga adentro del ítem.</Text>
 
-        <Text style={styles.label}>Ítem</Text>
-        {fijo ? (
-          <Text style={styles.itemFijo}>{params.itemLabel ?? 'Ítem'}</Text>
-        ) : (
-          <View style={styles.chips}>
-            <Chip label="No es de un ítem" active={opId === null} onPress={() => setOpId(null)} />
-            {items.map((it) => (
-              <Chip key={it.op_id} label={etiquetaItem(it.numero_item, it.nombre_item)}
-                active={opId === it.op_id} onPress={() => setOpId(it.op_id)} />
-            ))}
-          </View>
-        )}
+        <Text style={styles.label}>Tipo</Text>
+        <Chips options={TIPOS_OBSERVACION} value={tipo} onChange={setTipo} />
 
         <Field label="¿Qué encontraste?" value={descripcion} onChangeText={setDescripcion} multiline
           placeholder="Ej. Rayón en la tapa, puerta desalineada, falta un tirador…" style={{ marginTop: 20 }} />
@@ -75,7 +60,7 @@ export default function ReporteObraScreen() {
         {foto ? <Image source={{ uri: foto }} style={styles.preview} /> : null}
         <Pressable onPress={sacarFoto} style={({ pressed }) => [styles.fotoBtn, pressed && { opacity: 0.6 }]}>
           <Icon name="camera" size={18} color={color.muted} strokeWidth={1.8} />
-          <Text style={styles.fotoText}>{foto ? 'Cambiar foto' : 'Agregar foto'}</Text>
+          <Text style={styles.fotoText}>{foto ? 'Cambiar foto' : 'Sacar foto'}</Text>
         </Pressable>
       </ScrollView>
 
@@ -83,14 +68,6 @@ export default function ReporteObraScreen() {
         <PrimaryButton label="Agregar al punch list" icon="alert" onPress={enviar} loading={enviando} tall />
       </View>
     </Screen>
-  )
-}
-
-function Chip({ label, active, onPress }: { label: string; active: boolean; onPress: () => void }) {
-  return (
-    <Pressable onPress={onPress} style={({ pressed }) => [styles.chip, active && styles.chipOn, pressed && { opacity: 0.7 }]}>
-      <Text style={[styles.chipText, active && { color: color.onGold }]}>{label}</Text>
-    </Pressable>
   )
 }
 

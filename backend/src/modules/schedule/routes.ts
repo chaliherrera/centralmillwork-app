@@ -3,7 +3,7 @@ import { requireRole } from '../../middleware/auth'
 import { createError } from '../../middleware/errorHandler'
 import { getPlan, generarPlanHandler, recalcularHandler, crearPortalTokenHandler, listPortalTokensHandler, revocarPortalTokenHandler, portalPreviewHandler, registrarHitoHandler, cambiarFechaObjetivoHandler, factibilidadHandler, proyectosOverviewHandler } from './controllers/schedulePlan.controller'
 import { uploadSubmittal, uploadSubmittalHandler, listSubmittalsHandler, uploadArchivo, uploadArchivoHitoHandler, listArchivosHitoHandler, uploadPlanoCampoHandler } from './controllers/submittals.controller'
-import { uploadFoto, installQueueHandler, listItemsHandler, marcarItemHandler, desmarcarItemHandler, listPunchHandler, crearPunchHandler, resolverPunchHandler, signoffHandler, reporteObraHandler, punchCsvHandler, agregarFotoItemHandler, firmaVisitaHandler, listFirmasVisitaHandler } from './controllers/field.controller'
+import { uploadFoto, installQueueHandler, listItemsHandler, marcarItemHandler, desmarcarItemHandler, listPunchHandler, crearPunchHandler, resolverPunchHandler, signoffHandler, reporteObraHandler, punchCsvHandler, agregarFotoItemHandler, firmaVisitaHandler, listFirmasVisitaHandler, enviarItemHandler } from './controllers/field.controller'
 import { uploadContrato, intakeHandler } from './controllers/intake.controller'
 
 const router = Router()
@@ -58,6 +58,8 @@ router.get ('/proyecto/:id/items',        SCHEDULE_READ,  listItemsHandler)
 router.post('/proyecto/:id/items/:opId/instalar',  SCHEDULE_FIELD, uploadFoto.single('foto'), marcarItemHandler)
 router.post('/proyecto/:id/items/:opId/desmarcar', SCHEDULE_FIELD, desmarcarItemHandler)
 router.post('/proyecto/:id/items/:opId/foto',      SCHEDULE_FIELD, uploadFoto.single('foto'), agregarFotoItemHandler)
+// Campo termina el ítem → inspeccionado + resumen del ítem al PM (fotos y observaciones nuevas).
+router.post('/proyecto/:id/items/:opId/enviar',    SCHEDULE_FIELD, enviarItemHandler)
 router.get ('/proyecto/:id/punch',        SCHEDULE_READ,  listPunchHandler)
 router.get ('/proyecto/:id/punch/export', SCHEDULE_READ,  punchCsvHandler)
 router.post('/proyecto/:id/punch',        SCHEDULE_FIELD, uploadFoto.single('foto'), crearPunchHandler)

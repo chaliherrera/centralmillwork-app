@@ -19,6 +19,7 @@ import ControlMtoScreen from '../screens/ControlMtoScreen'
 import OrdenesCompraScreen from '../screens/OrdenesCompraScreen'
 import ProyectosScreen from '../screens/ProyectosScreen'
 import ReporteObraScreen from '../screens/ReporteObraScreen'
+import ItemInspeccionScreen from '../screens/ItemInspeccionScreen'
 import PlanosScreen from '../screens/PlanosScreen'
 import GenerarOCScreen from '../screens/GenerarOCScreen'
 import NuevaCompraScreen from '../screens/NuevaCompraScreen'
@@ -79,6 +80,7 @@ export default function RootNavigator() {
           <Stack.Screen name="Instalacion" component={InstalacionRoute} />
           <Stack.Screen name="InstallDetail" component={InstallDetailRoute} />
           <Stack.Screen name="ReporteObra" component={ReporteObraScreen} />
+          <Stack.Screen name="ItemInspeccion" component={ItemInspeccionScreen} />
           <Stack.Screen name="NuevaCompra" component={NuevaCompraScreen} />
           <Stack.Screen name="MaterialesMto" component={MaterialesMtoScreen} />
           <Stack.Screen name="ControlMto" component={ControlMtoScreen} />
