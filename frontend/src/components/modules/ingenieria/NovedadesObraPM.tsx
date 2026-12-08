@@ -1,3 +1,4 @@
+import { useState } from 'react'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { HardHat, Check, Loader2, PenLine } from 'lucide-react'
 import toast from 'react-hot-toast'
@@ -27,10 +28,19 @@ const TIPO: Record<string, string> = { dano: 'Daño', imperfeccion: 'Imperfecci�
 const tipoLabel = (t: string | null) => (t && TIPO[t]) || 'Observación'
 
 function Thumb({ url, badge }: { url: string | null; badge?: string }) {
+  const [roto, setRoto] = useState(false)
   if (!url) return null
+  // Si el navegador no puede mostrarla (ej. HEIC de iPhone), link en vez de un cuadro vacío.
+  if (roto) return (
+    <a href={url} target="_blank" rel="noreferrer"
+      className="relative w-20 h-20 rounded-lg border border-stone-200 bg-stone-50 flex items-center justify-center text-[11px] font-semibold text-stone-500 hover:bg-stone-100 shrink-0">
+      Abrir foto
+      {badge && <span className="absolute top-1 left-1 rounded bg-amber-500 text-white text-[9px] font-bold px-1">{badge}</span>}
+    </a>
+  )
   return (
     <a href={url} target="_blank" rel="noreferrer" className="relative block shrink-0">
-      <img src={url} alt="" className="w-20 h-20 rounded-lg object-cover border border-stone-200 hover:opacity-90" />
+      <img src={url} alt="" onError={() => setRoto(true)} className="w-20 h-20 rounded-lg object-cover border border-stone-200 hover:opacity-90" />
       {badge && <span className="absolute top-1 left-1 rounded bg-amber-500 text-white text-[9px] font-bold px-1">{badge}</span>}
     </a>
   )

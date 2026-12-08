@@ -13,7 +13,11 @@ export async function tomarFoto(): Promise<string | null> {
     // Sin cámara (simulador): solo en desarrollo, elegir de la galería para poder ensayar.
     // En los builds de TestFlight/App Store (__DEV__ = false) se mantiene cámara obligatoria.
     if (!__DEV__) throw err
-    const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.7, allowsEditing: false })
+    // 'Compatible' = iOS entrega JPEG (no HEIC, que el navegador del PM no puede mostrar).
+    const result = await ImagePicker.launchImageLibraryAsync({
+      quality: 0.7, allowsEditing: false,
+      preferredAssetRepresentationMode: ImagePicker.UIImagePickerPreferredAssetRepresentationMode.Compatible,
+    })
     if (!result.canceled && result.assets?.[0]?.uri) return result.assets[0].uri
     return null
   }
