@@ -28,9 +28,18 @@ interface HitoEstado { codigo: string; fecha_real: string | null }
 async function tomarFoto(): Promise<string | null> {
   const perm = await ImagePicker.requestCameraPermissionsAsync()
   if (!perm.granted) { Alert.alert('Permiso denegado', 'Necesitás permitir el acceso a la cámara.'); return null }
-  const result = await ImagePicker.launchCameraAsync({ quality: 0.7, allowsEditing: false })
-  if (!result.canceled && result.assets?.[0]?.uri) return result.assets[0].uri
-  return null
+  try {
+    const result = await ImagePicker.launchCameraAsync({ quality: 0.7, allowsEditing: false })
+    if (!result.canceled && result.assets?.[0]?.uri) return result.assets[0].uri
+    return null
+  } catch (err) {
+    // Sin cámara (simulador): solo en desarrollo, elegir de la galería para poder ensayar.
+    // En los builds de TestFlight/App Store (__DEV__ = false) se mantiene cámara obligatoria.
+    if (!__DEV__) throw err
+    const result = await ImagePicker.launchImageLibraryAsync({ quality: 0.7, allowsEditing: false })
+    if (!result.canceled && result.assets?.[0]?.uri) return result.assets[0].uri
+    return null
+  }
 }
 
 async function obtenerGps(): Promise<{ lat: number; lng: number } | null> {
