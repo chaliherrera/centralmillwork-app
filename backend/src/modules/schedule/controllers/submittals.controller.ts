@@ -7,7 +7,7 @@ import multer from 'multer'
 import { randomUUID } from 'crypto'
 import pool from '../../../db/pool'
 import { createError } from '../../../middleware/errorHandler'
-import { supabase, supabaseEnabled, SUPABASE_BUCKET } from '../../../utils/supabase'
+import { supabase, supabaseEnabled, SUPABASE_BUCKET, OBRA_BUCKET, OBRA_PREFIX, asegurarBucketObra } from '../../../utils/supabase'
 import { logger } from '../../../utils/logger'
 import { crearSubmittal, listSubmittals } from '../domain/submittals'
 import { subirArchivoHito, listArchivosHito } from '../domain/archivos'
@@ -85,11 +85,16 @@ export async function uploadArchivoHitoHandler(req: Request, res: Response, next
       return next(createError('Storage no está configurado en este entorno', 503))
 
     const ext = (req.file.originalname.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')
-    const uniqueName = `hito-archivos/${randomUUID()}.${ext}`
+    // Fotos de OBRA (check-in I-04 / avance I-05) → bucket privado de obra (Chali
+    // 2026-12-07: nada de links públicos). El resto de los hitos sigue en el general.
+    const esObra = codigo === 'I-04' || codigo === 'I-05'
+    if (esObra) await asegurarBucketObra()
+    const rel = `hito-archivos/${randomUUID()}.${ext}`
     const { error: upErr } = await supabase.storage
-      .from(SUPABASE_BUCKET)
-      .upload(uniqueName, req.file.buffer, { contentType: req.file.mimetype || 'application/octet-stream', cacheControl: '3600', upsert: false })
+      .from(esObra ? OBRA_BUCKET : SUPABASE_BUCKET)
+      .upload(rel, req.file.buffer, { contentType: req.file.mimetype || 'application/octet-stream', cacheControl: '3600', upsert: false })
     if (upErr) return next(createError(`Error subiendo el archivo: ${upErr.message}`, 500))
+    const uniqueName = esObra ? OBRA_PREFIX + rel : rel
 
     const nota = typeof req.body?.nota === 'string' ? req.body.nota.slice(0, 300) : null
 

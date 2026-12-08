@@ -8,7 +8,7 @@
 
 import type { PoolClient } from 'pg'
 import pool from '../../../db/pool'
-import { supabase, supabaseEnabled, SUPABASE_BUCKET } from '../../../utils/supabase'
+import { urlFirmadaObra } from '../../../utils/supabase'
 import { recomputeScheduleForProyecto } from './recompute'
 import { APROBABLES } from './portal'
 import { bloqueoPorPredecesores } from './gates'
@@ -20,11 +20,9 @@ export interface ArchivoHito {
   id: number; original_name: string | null; size_bytes: number | null; created_at: string; url: string | null
 }
 
-async function signed(filename: string): Promise<string | null> {
-  if (!supabaseEnabled || !supabase) return null
-  const { data } = await supabase.storage.from(SUPABASE_BUCKET).createSignedUrl(filename, SIGNED_TTL)
-  return data?.signedUrl ?? null
-}
+// URL firmada: las fotos de obra (check-in/avance) están en el bucket privado de obra
+// (prefijo 'priv/'); el resto de los archivos de hito, en el general.
+const signed = (filename: string) => urlFirmadaObra(filename, SIGNED_TTL)
 
 export interface SubirResult { ok: boolean; error?: string; id?: number }
 
