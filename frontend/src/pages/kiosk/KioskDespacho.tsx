@@ -5,7 +5,7 @@ import toast from 'react-hot-toast'
 import clsx from 'clsx'
 import {
   ArrowLeft, Plus, Check, CheckCircle2, Circle, Truck, Package, Loader2, Trash2,
-  RotateCcw, FileText, Lock, AlertTriangle, ChevronDown,
+  RotateCcw, FileText, Lock, AlertTriangle, ChevronDown, Camera,
 } from 'lucide-react'
 import { kioskShipping } from '@/services/kioskShipping'
 import { FotoBoton, FotoGrid } from '@/components/kiosk/shipping/Fotos'
@@ -82,7 +82,7 @@ export default function KioskDespacho() {
 
       <div className="flex-1 md:flex md:min-h-0">
         {/* Lista lateral (iPad / Duo abierto) */}
-        <aside className="hidden md:flex md:flex-col w-72 lg:w-80 shrink-0 bg-white border-r border-gray-200 md:sticky md:top-[64px] md:h-[calc(100dvh-64px)]">
+        <aside className="hidden md:flex md:flex-col w-60 lg:w-80 shrink-0 bg-white border-r border-gray-200 md:sticky md:top-[64px] md:h-[calc(100dvh-64px)]">
           <div className="p-3 flex-1 overflow-y-auto space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 px-2 pt-1 pb-1">Ítems</div>
             {d.items.map((it) => (
@@ -428,12 +428,12 @@ function FilaPieza({ n, p, bloqueada, destacar, onCambio }: { n: number; p: Ship
         </span>
         {/* En el teléfono mueble/pieza van apilados; en anchas, en columnas */}
         <span className="min-w-0 sm:contents">
-          <span className="block font-semibold text-gray-900 truncate">{p.mueble}</span>
-          <span className="block text-gray-600 truncate sm:text-gray-900 sm:font-medium">{p.pieza}{p.cantidad > 1 && <span className="sm:hidden text-gray-400"> · ×{p.cantidad}</span>}</span>
+          <span className="block font-semibold text-gray-900 truncate sm:whitespace-normal sm:break-words">{p.mueble}</span>
+          <span className="block text-gray-600 truncate sm:whitespace-normal sm:break-words sm:text-gray-900 sm:font-medium">{p.pieza}{p.cantidad > 1 && <span className="sm:hidden text-gray-400"> · ×{p.cantidad}</span>}</span>
           <span className="hidden sm:block text-center font-semibold tabular-nums">{p.cantidad}</span>
         </span>
         <span className="flex items-center gap-1.5 text-xs text-gray-500">
-          {p.fotos.length > 0 && <span className="tabular-nums">{p.fotos.length} 📷</span>}
+          {p.fotos.length > 0 && <span className="inline-flex items-center gap-1 tabular-nums">{p.fotos.length} <Camera size={14} /></span>}
           <ChevronDown size={18} className={clsx('transition', abierta && 'rotate-180')} />
         </span>
       </button>
