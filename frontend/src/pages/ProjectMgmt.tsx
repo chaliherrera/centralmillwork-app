@@ -33,7 +33,7 @@ export default function ProjectMgmt() {
             <ClipboardList className="text-forest-600" size={20} />
           </div>
           <div>
-            <h1 className="text-lg font-bold text-stone-900 leading-tight">Scheduler · Dirección de proyecto</h1>
+            <h1 className="text-lg font-bold text-stone-900 leading-tight">Dirección de proyecto</h1>
             <p className="text-xs text-stone-500 leading-tight">Tu bandeja y la gestión de recursos de Ingeniería, en un solo lugar.</p>
           </div>
         </div>
