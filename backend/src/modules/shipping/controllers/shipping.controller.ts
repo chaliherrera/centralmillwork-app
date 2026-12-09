@@ -27,6 +27,13 @@ import { renderReporteDespacho } from '../domain/reporte'
 /** Llave de encendido. Apagada en prod hasta que Chali diga. */
 export const SHIPPING_CONTROL = process.env.SHIPPING_CONTROL === 'true'
 
+/**
+ * Herencia desde producción (ítems sugeridos de las OPs + op_id). APAGADA por
+ * decisión de Chali (2026-12-08): las OPs de muestras todavía hay que pulirlas.
+ * El código queda listo; se prende con SHIPPING_HERENCIA=true en el E2E.
+ */
+export const SHIPPING_HERENCIA = process.env.SHIPPING_HERENCIA === 'true'
+
 export function requireShippingFlag(_req: Request, _res: Response, next: NextFunction) {
   if (!SHIPPING_CONTROL) return next(createError('No encontrado', 404))
   next()
@@ -179,7 +186,10 @@ export async function kioskBuscarProyectos(req: Request, res: Response, next: Ne
 }
 
 export async function kioskItemsSugeridos(req: Request, res: Response, next: NextFunction) {
-  try { res.json(await itemsSugeridos(intParam(req, 'id'))) } catch (e) { next(e) }
+  try {
+    const id = intParam(req, 'id')
+    res.json(SHIPPING_HERENCIA ? await itemsSugeridos(id) : [])
+  } catch (e) { next(e) }
 }
 
 export async function kioskListDespachos(req: Request, res: Response, next: NextFunction) {
@@ -214,7 +224,7 @@ export async function kioskAgregarItem(req: Request, res: Response, next: NextFu
   try {
     const id = intParam(req, 'id')
     const b = parse(itemSchema, req.body)
-    const itemId = await tx((c) => agregarItem(c, id, { numeroItem: b.numero_item, nombreItem: b.nombre_item, opId: b.op_id }))
+    const itemId = await tx((c) => agregarItem(c, id, { numeroItem: b.numero_item, nombreItem: b.nombre_item, opId: SHIPPING_HERENCIA ? b.op_id : null }))
     res.status(201).json({ item_id: itemId })
   } catch (e) { next(e) }
 }
