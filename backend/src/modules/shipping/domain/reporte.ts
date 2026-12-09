@@ -8,7 +8,7 @@
 // Las fotos se embeben con URLs firmadas que duran 12 h (alcanza para imprimir).
 // ─────────────────────────────────────────────────────────────────────────────
 
-import { getDespacho } from './despachos'
+import { getDespacho, TZ_TALLER } from './despachos'
 
 const esc = (v: unknown): string => String(v ?? '')
   .replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
@@ -19,7 +19,7 @@ const fmtDT = (s: string | Date | null | undefined) => {
   const d = new Date(s)
   return isNaN(d.getTime()) ? String(s) : d.toLocaleString('en-US', {
     month: 'short', day: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
-    timeZone: 'America/Denver',
+    timeZone: TZ_TALLER,
   })
 }
 

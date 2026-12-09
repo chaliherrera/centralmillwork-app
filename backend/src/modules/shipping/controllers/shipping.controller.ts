@@ -20,7 +20,7 @@ import {
   buscarProyectos, itemsSugeridos, listDespachos, getDespacho,
   crearDespacho, actualizarDatos, agregarItem, eliminarItem, setItemCompleto,
   agregarPieza, eliminarPieza, agregarFotoPieza, agregarFotoGeneral, eliminarFoto, cerrarDespacho,
-  contextoFotoPieza, contextoFotoGeneral, TIPOS_FOTO_GENERAL, DESTINOS,
+  contextoFotoPieza, contextoFotoGeneral, TIPOS_FOTO_GENERAL, DESTINOS, fechaTaller,
 } from '../domain/despachos'
 import { renderReporteDespacho } from '../domain/reporte'
 
@@ -108,12 +108,11 @@ const seg = (s: string) => s.trim().replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 6
  *   shipping/PRY-2026-562/item-10/2026-12-08/<uuid>.jpg
  *   shipping/PRY-2026-562/camion/2026-12-08/<uuid>.jpg
  */
-async function subirFoto(file: Express.Multer.File | undefined, proyectoCodigo: string, carpeta: string) {
+async function subirFoto(file: Express.Multer.File | undefined, proyectoCodigo: string, carpeta: string, fecha: string) {
   if (!file) throw createError('Falta la foto', 400)
   if (!supabaseEnabled || !supabase) throw createError('Storage no está configurado en este entorno', 503)
   await asegurarBucketObra()
   const ext = (file.originalname.split('.').pop() || 'jpg').toLowerCase().replace(/[^a-z0-9]/g, '') || 'jpg'
-  const fecha = new Date().toISOString().slice(0, 10)
   const path = `shipping/${seg(proyectoCodigo)}/${seg(carpeta)}/${fecha}/${randomUUID()}.${ext}`
   const { error } = await supabase.storage.from(OBRA_BUCKET)
     .upload(path, file.buffer, { contentType: file.mimetype || 'image/jpeg', cacheControl: '3600', upsert: false })
@@ -246,9 +245,10 @@ export async function kioskFotoPieza(req: Request, res: Response, next: NextFunc
   try {
     const piezaId = intParam(req, 'piezaId')
     const ctx = await contextoFotoPieza(piezaId)          // valida antes de subir
-    subida = await subirFoto(req.file, ctx.proyecto_codigo, `item-${ctx.numero_item}`)
+    const fecha = fechaTaller()
+    subida = await subirFoto(req.file, ctx.proyecto_codigo, `item-${ctx.numero_item}`, fecha)
     const r = await tx((c) => agregarFotoPieza(c, piezaId, {
-      filename: subida!, mimeType: req.file?.mimetype, sizeBytes: req.file?.size, clientId: clientId(req), personalId: personal(req),
+      filename: subida!, fecha, mimeType: req.file?.mimetype, sizeBytes: req.file?.size, clientId: clientId(req), personalId: personal(req),
     }))
     if (r.duplicada) { await borrarArchivos([subida]) }   // reintento: ya estaba guardada
     res.status(201).json({ foto_id: r.id })
@@ -265,9 +265,10 @@ export async function kioskFotoGeneral(req: Request, res: Response, next: NextFu
     const tipo = String(req.body?.tipo ?? '')
     if (!(TIPOS_FOTO_GENERAL as readonly string[]).includes(tipo)) throw createError('Tipo de foto inválido', 400)
     const ctx = await contextoFotoGeneral(id)
-    subida = await subirFoto(req.file, ctx.proyecto_codigo, tipo)
+    const fecha = fechaTaller()
+    subida = await subirFoto(req.file, ctx.proyecto_codigo, tipo, fecha)
     const r = await tx((c) => agregarFotoGeneral(c, id, tipo as 'camion' | 'carga', {
-      filename: subida!, mimeType: req.file?.mimetype, sizeBytes: req.file?.size, clientId: clientId(req), personalId: personal(req),
+      filename: subida!, fecha, mimeType: req.file?.mimetype, sizeBytes: req.file?.size, clientId: clientId(req), personalId: personal(req),
     }))
     if (r.duplicada) { await borrarArchivos([subida]) }
     res.status(201).json({ foto_id: r.id })

@@ -21,6 +21,13 @@ export const TIPOS_FOTO_GENERAL = ['camion', 'carga'] as const
 export type TipoFotoGeneral = typeof TIPOS_FOTO_GENERAL[number]
 export const DESTINOS = ['cliente', 'instaladores'] as const
 
+/** Zona horaria del taller: la "fecha" de cada foto es la del día en planta, no la UTC del servidor. */
+export const TZ_TALLER = process.env.APP_TZ || 'America/Denver'
+/** Fecha de hoy en el taller, AAAA-MM-DD. */
+export function fechaTaller(d = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: TZ_TALLER, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
+}
+
 /** PRY-2026-562 → 26-562 (mismo criterio que codigoCliente() del frontend). */
 export function codigoCorto(codigo: string): string {
   const m = /^PRY-\d{2}(\d{2})-(.+)$/i.exec(codigo)
@@ -309,7 +316,7 @@ export async function eliminarPieza(client: PoolClient, piezaId: number) {
   return fotos.map((f) => f.filename as string)
 }
 
-interface FotoInput { filename: string; mimeType?: string | null; sizeBytes?: number | null; clientId?: string | null; personalId: number }
+interface FotoInput { filename: string; fecha: string; mimeType?: string | null; sizeBytes?: number | null; clientId?: string | null; personalId: number }
 
 /** Inserta la ficha de una foto. Con client_id repetido devuelve la existente (reintento). */
 async function insertarFoto(client: PoolClient, row: {
@@ -319,12 +326,12 @@ async function insertarFoto(client: PoolClient, row: {
   const { rows: [f] } = await client.query(
     `INSERT INTO shipping_fotos
        (despacho_id, item_id, pieza_id, tipo, proyecto_id, proyecto_codigo, numero_item,
-        filename, mime_type, size_bytes, personal_id, client_id)
-     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12)
+        filename, mime_type, size_bytes, personal_id, client_id, fecha)
+     VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13)
      ON CONFLICT (client_id) WHERE client_id IS NOT NULL DO NOTHING
      RETURNING id`,
     [row.despachoId, row.itemId, row.piezaId, row.tipo, row.proyectoId, row.proyectoCodigo,
-      row.numeroItem, row.filename, row.mimeType ?? null, row.sizeBytes ?? null, row.personalId, row.clientId ?? null],
+      row.numeroItem, row.filename, row.mimeType ?? null, row.sizeBytes ?? null, row.personalId, row.clientId ?? null, row.fecha],
   )
   if (f) return { id: f.id as number, duplicada: false }
   const { rows: [e] } = await client.query(`SELECT id FROM shipping_fotos WHERE client_id = $1`, [row.clientId])
