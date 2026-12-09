@@ -173,6 +173,11 @@ export async function crearPunchHandler(req: Request, res: Response, next: NextF
 
     await client.query('BEGIN')
     const opId = parseOpId(req.body?.op_id)
+    // La OP tiene que ser de ESTE proyecto (si no, la observación caía en un ítem ajeno).
+    if (opId) {
+      const { rows: op } = await client.query(`SELECT 1 FROM ordenes_produccion WHERE id = $1 AND proyecto_id = $2`, [opId, proyectoId])
+      if (!op[0]) throw createError('El ítem no pertenece a este proyecto', 400)
+    }
     const tipo = TIPOS_OBSERVACION.includes(req.body?.tipo) ? (req.body.tipo as TipoObservacion) : null
     const r = await crearPunchItem(client, proyectoId, descripcion, area, foto, (req as any).user?.id ?? null, clientId(req), clientTs(req),
       opId, opId ? 'inspeccion' : 'manual', tipo)

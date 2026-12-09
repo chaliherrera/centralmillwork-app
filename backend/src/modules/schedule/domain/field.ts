@@ -124,13 +124,23 @@ export async function crearPunchItem(
   clientId: string | null = null, clientTs: string | null = null,
   opId: number | null = null, origen: 'manual' | 'inspeccion' = 'manual', tipo: TipoObservacion | null = null
 ): Promise<{ id: number }> {
-  const { rows } = await runner.query<{ id: number }>(
+  const { rows } = await runner.query<{ id: number; nuevo: boolean }>(
     `INSERT INTO schedule_punch_items (proyecto_id, descripcion, area, foto_problema, created_by, client_id, created_at, op_id, origen, tipo)
        VALUES ($1,$2,$3,$4,$5,$6, COALESCE($7::timestamptz, NOW()), $8, $9, $10)
      ON CONFLICT (client_id) WHERE client_id IS NOT NULL
        DO UPDATE SET descripcion = schedule_punch_items.descripcion
-     RETURNING id`,
+     RETURNING id, (xmax = 0) AS nuevo`,
     [proyectoId, descripcion, area, fotoProblema, usuarioId, clientId, clientTs, opId, origen, tipo])
+  // Una observación NUEVA reabre el punch list (I-06) si la entrega todavía no se firmó.
+  // Antes quedaba "cerrado" aunque hubiera pendientes de una visita anterior.
+  if (rows[0].nuevo) {
+    await runner.query(
+      `UPDATE schedule_hitos sh SET fecha_real = NULL, evidencia_ref = NULL, updated_at = NOW()
+         FROM schedule_planes sp
+        WHERE sp.id = sh.plan_id AND sp.proyecto_id = $1 AND sp.scope = 'proyecto' AND sh.codigo = 'I-06'
+          AND NOT EXISTS (SELECT 1 FROM schedule_hitos s7 WHERE s7.plan_id = sp.id AND s7.codigo = 'I-07' AND s7.fecha_real IS NOT NULL)`,
+      [proyectoId])
+  }
   return { id: rows[0].id }
 }
 
@@ -212,6 +222,10 @@ export async function registrarSignoff(
     `SELECT count(*) FILTER (WHERE estado = 'abierto')::text AS abiertos
        FROM schedule_punch_items WHERE proyecto_id = $1`, [proyectoId])
   if (Number(pu[0]?.abiertos ?? 0) === 0) {
+    // Antes de cerrar I-06 hay que cumplir sus previos (todos los ítems inspeccionados):
+    // si no, la API dejaba firmar la entrega con ítems sin inspeccionar.
+    const bloqueo6 = await bloqueoPorPredecesores(runner, proyectoId, 'I-06')
+    if (bloqueo6) return { ok: false, error: bloqueo6 }
     await completarHito(runner, proyectoId, 'I-06', { source: 'punch_list', sin_defectos: true })
   }
   // Freno hacia adelante (server-side): no cerrar la entrega si faltan pasos

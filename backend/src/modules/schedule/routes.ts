@@ -73,10 +73,11 @@ router.get ('/proyecto/:id/firmas-visita', SCHEDULE_READ,  listFirmasVisitaHandl
 // Novedades de obra (Campo → escritorio del PM). Reemplaza los avisos al menú Tareas.
 router.get ('/obra-avisos',                 SCHEDULE_WRITE, listAvisosObraHandler)
 router.post('/obra-avisos/:avisoId/visto',  SCHEDULE_WRITE, avisoVistoHandler)
-// Check-in (I-04) y avance (I-05) desde la obra: reusan el archivo de hito, pero con
-// permiso FIELD (SCHEDULE_REGISTRAR no incluye FIELD) y restringido a esos dos hitos.
+// Check-in (I-04) desde la obra: reusa el archivo de hito, pero con permiso FIELD
+// (SCHEDULE_REGISTRAR no incluye FIELD) y restringido a ese hito. I-05 NO entra acá:
+// lo maneja solo la sincronización de ítems (un "avance" suelto lo prendía y lo apagaba).
 const soloCheckin: import('express').RequestHandler = (req, _res, next) =>
-  ['I-04', 'I-05'].includes(String(req.params.codigo)) ? next() : next(createError('Este endpoint es solo para check-in/avance de obra', 403))
+  String(req.params.codigo) === 'I-04' ? next() : next(createError('Este endpoint es solo para el check-in de obra', 403))
 router.post('/proyecto/:id/hito/:codigo/archivo-field', SCHEDULE_FIELD, soloCheckin, uploadArchivo.single('archivo'), uploadArchivoHitoHandler)
 
 export default router
