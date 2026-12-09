@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
-import { useQuery, useMutation } from '@tanstack/react-query'
+import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
 import { ArrowLeft, Truck, Search, Loader2, ChevronRight, FileText, Plus } from 'lucide-react'
 import clsx from 'clsx'
 import { kioskShipping } from '@/services/kioskShipping'
@@ -11,14 +11,15 @@ import type { ShippingDespachoResumen } from '@/types/shipping'
 
 export default function KioskShipping() {
   const nav = useNavigate()
+  const qc = useQueryClient()
   const [q, setQ] = useState('')
   const [qDeb, setQDeb] = useState('')
   const [verCerrados, setVerCerrados] = useState(false)
 
   useEffect(() => { const t = setTimeout(() => setQDeb(q.trim()), 250); return () => clearTimeout(t) }, [q])
 
-  const abiertos = useQuery({ queryKey: ['kiosk', 'shipping', 'despachos', 'en_carga'], queryFn: () => kioskShipping.despachos('en_carga') })
-  const cerrados = useQuery({ queryKey: ['kiosk', 'shipping', 'despachos', 'cerrado'], queryFn: () => kioskShipping.despachos('cerrado'), enabled: verCerrados })
+  const abiertos = useQuery({ queryKey: ['kiosk', 'shipping', 'despachos', 'en_carga'], queryFn: () => kioskShipping.despachos('en_carga'), staleTime: 0 })
+  const cerrados = useQuery({ queryKey: ['kiosk', 'shipping', 'despachos', 'cerrado'], queryFn: () => kioskShipping.despachos('cerrado'), enabled: verCerrados, staleTime: 0 })
   const proyectos = useQuery({
     queryKey: ['kiosk', 'shipping', 'proyectos', qDeb],
     queryFn: () => kioskShipping.buscarProyectos(qDeb),
@@ -27,7 +28,10 @@ export default function KioskShipping() {
 
   const crear = useMutation({
     mutationFn: (proyectoId: number) => kioskShipping.crear(proyectoId),
-    onSuccess: (d) => nav(`/kiosk/shipping/${d.id}`),
+    onSuccess: (d) => {
+      qc.invalidateQueries({ queryKey: ['kiosk', 'shipping', 'despachos'] })
+      nav(`/kiosk/shipping/${d.id}`)
+    },
   })
 
   return (
@@ -71,7 +75,14 @@ export default function KioskShipping() {
                 <button
                   key={p.id}
                   disabled={crear.isPending}
-                  onClick={() => crear.mutate(p.id)}
+                  onClick={() => {
+                    const abierto = abiertos.data?.find((d) => d.proyecto_id === p.id)
+                    if (abierto && confirm(`El ${p.codigo_corto} ya tiene un despacho en carga (${abierto.numero}). ¿Seguir con ese?\n\nAceptar = seguir con ese · Cancelar = empezar uno nuevo`)) {
+                      nav(`/kiosk/shipping/${abierto.id}`)
+                      return
+                    }
+                    crear.mutate(p.id)
+                  }}
                   className="w-full text-left flex items-center gap-3 p-4 rounded-2xl border-2 border-gray-200 hover:border-forest-400 active:scale-[0.99] transition disabled:opacity-50"
                 >
                   <div className="font-mono font-bold text-lg text-forest-700 shrink-0">{p.codigo_corto}</div>

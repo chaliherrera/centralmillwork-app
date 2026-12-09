@@ -15,14 +15,14 @@
 import { PoolClient } from 'pg'
 import pool from '../../../db/pool'
 import { createError } from '../../../middleware/errorHandler'
-import { urlFirmadaObra } from '../../../utils/supabase'
+import { supabase, OBRA_BUCKET, OBRA_PREFIX, SUPABASE_BUCKET } from '../../../utils/supabase'
 
 export const TIPOS_FOTO_GENERAL = ['camion', 'carga'] as const
 export type TipoFotoGeneral = typeof TIPOS_FOTO_GENERAL[number]
 export const DESTINOS = ['cliente', 'instaladores'] as const
 
-/** Zona horaria del taller: la "fecha" de cada foto es la del día en planta, no la UTC del servidor. */
-export const TZ_TALLER = process.env.APP_TZ || 'America/Denver'
+/** Zona horaria del taller (Dallas): la "fecha" de cada foto es la del día en planta, no la UTC del servidor. */
+export const TZ_TALLER = process.env.APP_TZ || 'America/Chicago'
 /** Fecha de hoy en el taller, AAAA-MM-DD. */
 export function fechaTaller(d = new Date()): string {
   return new Intl.DateTimeFormat('en-CA', { timeZone: TZ_TALLER, year: 'numeric', month: '2-digit', day: '2-digit' }).format(d)
@@ -95,6 +95,30 @@ export async function listDespachos(opts: { estado?: string; proyectoId?: number
   return rows.map((r) => ({ ...r, proyecto_codigo_corto: codigoCorto(r.proyecto_codigo) }))
 }
 
+/**
+ * URLs firmadas en LOTE (una llamada a Supabase por bucket, no una por foto).
+ * Si Storage falla, las fotos vienen sin URL pero el despacho se abre igual.
+ */
+async function firmarLote(paths: string[], ttlSeg: number): Promise<(string | null)[]> {
+  const out: (string | null)[] = paths.map(() => null)
+  if (!supabase || paths.length === 0) return out
+  const grupos = new Map<string, { idx: number; key: string }[]>()
+  paths.forEach((p, idx) => {
+    const priv = p.startsWith(OBRA_PREFIX)
+    const bucket = priv ? OBRA_BUCKET : SUPABASE_BUCKET
+    const arr = grupos.get(bucket) ?? []
+    arr.push({ idx, key: priv ? p.slice(OBRA_PREFIX.length) : p })
+    grupos.set(bucket, arr)
+  })
+  await Promise.all([...grupos.entries()].map(async ([bucket, arr]) => {
+    try {
+      const { data } = await supabase!.storage.from(bucket).createSignedUrls(arr.map((a) => a.key), ttlSeg)
+      data?.forEach((d, i) => { out[arr[i].idx] = d.signedUrl ?? null })
+    } catch { /* sin vista previa; el registro sigue válido */ }
+  }))
+  return out
+}
+
 export interface FotoDTO {
   id: number; tipo: string; item_id: number | null; pieza_id: number | null
   numero_item: string | null; fecha: string; url: string | null
@@ -125,19 +149,20 @@ export async function getDespacho(id: number, ttlSeg = 3600) {
       [id],
     ),
     pool.query(
-      `SELECT f.*, pt.nombre_completo AS tomada_por
+      `SELECT f.*, f.fecha::text AS fecha, pt.nombre_completo AS tomada_por
          FROM shipping_fotos f LEFT JOIN personal_taller pt ON pt.id = f.personal_id
         WHERE f.despacho_id = $1 ORDER BY f.id`,
       [id],
     ),
   ])
 
-  const fotosDTO: FotoDTO[] = await Promise.all(fotos.map(async (f) => ({
+  const urls = await firmarLote(fotos.map((f) => f.filename as string), ttlSeg)
+  const fotosDTO: FotoDTO[] = fotos.map((f, i) => ({
     id: f.id, tipo: f.tipo, item_id: f.item_id, pieza_id: f.pieza_id,
     numero_item: f.numero_item, fecha: f.fecha, origen: f.origen,
     created_at: f.created_at, tomada_por: f.tomada_por,
-    url: await urlFirmadaObra(f.filename, ttlSeg),
-  })))
+    url: urls[i],
+  }))
 
   const itemsDTO = items.map((it) => {
     const ps = piezas.filter((p) => p.item_id === it.id).map((p) => ({
@@ -308,8 +333,9 @@ export async function agregarPieza(client: PoolClient, itemId: number, p: { mueb
 }
 
 export async function eliminarPieza(client: PoolClient, piezaId: number) {
-  const pz = await itemDePieza(client, piezaId)
-  await lockAbierto(client, pz.despacho_id)
+  const { despacho_id } = await itemDePieza(client, piezaId)
+  await lockAbierto(client, despacho_id)
+  const pz = await itemDePieza(client, piezaId)   // releído con el despacho bloqueado
   if (pz.completado_at) throw createError('El ítem ya está terminado: reabrilo para borrar filas', 409)
   const { rows: fotos } = await client.query(`SELECT filename FROM shipping_fotos WHERE pieza_id = $1`, [piezaId])
   await client.query(`DELETE FROM shipping_piezas WHERE id = $1`, [piezaId])
@@ -365,8 +391,8 @@ export async function contextoFotoGeneral(despachoId: number) {
 }
 
 export async function agregarFotoPieza(client: PoolClient, piezaId: number, foto: FotoInput) {
-  const pz = await itemDePieza(client, piezaId)
-  const d = await lockAbierto(client, pz.despacho_id)
+  const d = await lockAbierto(client, (await itemDePieza(client, piezaId)).despacho_id)
+  const pz = await itemDePieza(client, piezaId)   // releído con el despacho bloqueado
   if (pz.completado_at) throw createError('El ítem ya está terminado: reabrilo para agregar fotos', 409)
   return insertarFoto(client, {
     ...foto, despachoId: pz.despacho_id, itemId: pz.item_id, piezaId, tipo: 'pieza',
@@ -383,13 +409,16 @@ export async function agregarFotoGeneral(client: PoolClient, despachoId: number,
 }
 
 export async function eliminarFoto(client: PoolClient, fotoId: number) {
-  const { rows: [f] } = await client.query(
+  const leer = async () => (await client.query(
     `SELECT f.id, f.despacho_id, f.filename, i.completado_at
        FROM shipping_fotos f LEFT JOIN shipping_items i ON i.id = f.item_id WHERE f.id = $1`,
     [fotoId],
-  )
+  )).rows[0]
+  const previo = await leer()
+  if (!previo) throw createError('Foto no encontrada', 404)
+  await lockAbierto(client, previo.despacho_id)
+  const f = await leer()                          // releído con el despacho bloqueado
   if (!f) throw createError('Foto no encontrada', 404)
-  await lockAbierto(client, f.despacho_id)
   if (f.completado_at) throw createError('El ítem ya está terminado: reabrilo para borrar fotos', 409)
   await client.query(`DELETE FROM shipping_fotos WHERE id = $1`, [fotoId])
   return f.filename as string

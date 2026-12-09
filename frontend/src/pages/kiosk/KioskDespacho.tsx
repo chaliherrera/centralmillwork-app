@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -28,6 +28,18 @@ export default function KioskDespacho() {
   const refrescar = () => qc.invalidateQueries({ queryKey: key })
 
   const [vista, setVista] = useState<Vista | null>(null)
+
+  // Alto real del encabezado (cambia con el notch / safe area) para que la tira
+  // de ítems y la lista lateral queden pegadas justo debajo.
+  const headerRef = useRef<HTMLElement>(null)
+  const [altoHeader, setAltoHeader] = useState(64)
+  useEffect(() => {
+    const el = headerRef.current
+    if (!el) return
+    const ro = new ResizeObserver(() => setAltoHeader(el.offsetHeight))
+    ro.observe(el)
+    return () => ro.disconnect()
+  })
 
   // Vista inicial: el primer ítem sin terminar; si no hay ítems, "nuevo"; si todos están, camión.
   useEffect(() => {
@@ -61,8 +73,8 @@ export default function KioskDespacho() {
   const itemSel = vista?.tipo === 'item' ? d.items.find((i) => i.id === vista.id) ?? null : null
 
   return (
-    <div className="min-h-[100dvh] bg-gray-100 flex flex-col">
-      <header className="bg-forest-700 text-white px-3 sm:px-5 py-3 flex items-center gap-3 shadow-md sticky top-0 z-30 pt-[max(0.75rem,env(safe-area-inset-top))]">
+    <div className="min-h-[100dvh] bg-gray-100 flex flex-col" style={{ '--hdr': `${altoHeader}px` } as React.CSSProperties}>
+      <header ref={headerRef} className="bg-forest-700 text-white px-3 sm:px-5 py-3 flex items-center gap-3 shadow-md sticky top-0 z-30 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <button onClick={() => nav('/kiosk/shipping')} className="p-2.5 rounded-xl hover:bg-forest-600" aria-label="Volver">
           <ArrowLeft size={22} />
         </button>
@@ -82,7 +94,7 @@ export default function KioskDespacho() {
 
       <div className="flex-1 md:flex md:min-h-0">
         {/* Lista lateral (iPad / Duo abierto) */}
-        <aside className="hidden md:flex md:flex-col w-60 lg:w-80 shrink-0 bg-white border-r border-gray-200 md:sticky md:top-[64px] md:h-[calc(100dvh-64px)]">
+        <aside className="hidden md:flex md:flex-col w-60 lg:w-80 shrink-0 bg-white border-r border-gray-200 md:sticky md:top-[var(--hdr)] md:h-[calc(100dvh-var(--hdr))]">
           <div className="p-3 flex-1 overflow-y-auto space-y-1.5">
             <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 px-2 pt-1 pb-1">Ítems</div>
             {d.items.map((it) => (
@@ -102,7 +114,7 @@ export default function KioskDespacho() {
         </aside>
 
         {/* Tira de ítems (iPhone / Duo cerrado) */}
-        <div className="md:hidden bg-white border-b border-gray-200 sticky top-[64px] z-20">
+        <div className="md:hidden bg-white border-b border-gray-200 sticky top-[var(--hdr)] z-20">
           <div className="flex gap-2 overflow-x-auto px-3 py-2.5 no-scrollbar">
             {d.items.map((it) => (
               <button
@@ -475,6 +487,7 @@ function NuevaFila({ itemId, sugerencia, onCreada, onCancelar }: { itemId: numbe
   useEffect(() => { (sugerencia ? piezaRef : muebleRef).current?.focus() }, [sugerencia])
 
   const guardar = async () => {
+    if (guardando) return
     if (!mueble.trim()) { muebleRef.current?.focus(); return }
     if (!pieza.trim()) { piezaRef.current?.focus(); return }
     setGuardando(true)
@@ -532,6 +545,8 @@ function CamionYCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => P
   const nav = useNavigate()
   const [subiendo, setSubiendo] = useState<null | 'camion' | 'carga'>(null)
   const [cerrando, setCerrando] = useState(false)
+  const datosRef = useRef<DatosEnvioHandle>(null)
+  const qc = useQueryClient()
 
   const subir = (tipo: 'camion' | 'carga') => async (files: File[]) => {
     setSubiendo(tipo)
@@ -549,7 +564,9 @@ function CamionYCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => P
     if (!confirm(`Vas a CERRAR el despacho ${d.numero}. Después no se puede modificar. ¿Confirmás?`)) return
     setCerrando(true)
     try {
+      await datosRef.current?.guardarPendiente()
       await kioskShipping.cerrar(d.id)
+      qc.invalidateQueries({ queryKey: ['kiosk', 'shipping', 'despachos'] })
       toast.success('Despacho cerrado')
       nav(`/kiosk/shipping/${d.id}/documento`, { replace: true })
     } catch { /* toast */ } finally { setCerrando(false) }
@@ -587,7 +604,7 @@ function CamionYCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => P
         onBorrar={borrar}
       />
 
-      <DatosEnvio d={d} onCambio={onCambio} />
+      <DatosEnvio ref={datosRef} d={d} onCambio={onCambio} />
 
       <div className="bg-white rounded-2xl border-2 border-gray-200 p-4 sm:p-5 space-y-3">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
@@ -642,21 +659,32 @@ function SeccionFotos({ icono, titulo, ayuda, fotos, subiendo, disabled, onFiles
   )
 }
 
-function DatosEnvio({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Promise<unknown> }) {
+interface DatosEnvioHandle { guardarPendiente: () => Promise<void> }
+
+const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio: () => Promise<unknown> }>(function DatosEnvio({ d, onCambio }, ref) {
   const inicial = useMemo<ShippingDatosEnvio>(() => ({
     destino: d.destino, transportista: d.transportista ?? '', chofer: d.chofer ?? '',
     patente: d.patente ?? '', precinto: d.precinto ?? '', bol: d.bol ?? '', notas: d.notas ?? '',
-  }), [d])
+  }), [d.destino, d.transportista, d.chofer, d.patente, d.precinto, d.bol, d.notas])
   const [v, setV] = useState<ShippingDatosEnvio>(inicial)
   const [guardando, setGuardando] = useState(false)
-  useEffect(() => setV(inicial), [inicial])
   const sucio = JSON.stringify(v) !== JSON.stringify(inicial)
+  // Solo se re-sincroniza con el servidor si no hay nada tipeado sin guardar
+  // (sacar una foto refresca el despacho y no debe borrar lo escrito).
+  const sucioRef = useRef(sucio)
+  sucioRef.current = sucio
+  useEffect(() => { if (!sucioRef.current) setV(inicial) }, [inicial])
 
-  const guardar = async () => {
+  const guardar = async (aviso = true) => {
     setGuardando(true)
-    try { await kioskShipping.actualizarDatos(d.id, v); await onCambio(); toast.success('Datos guardados') }
-    catch { /* toast */ } finally { setGuardando(false) }
+    try {
+      await kioskShipping.actualizarDatos(d.id, v)
+      await onCambio()
+      if (aviso) toast.success('Datos guardados')
+    } finally { setGuardando(false) }
   }
+  // Al cerrar el despacho se guarda primero lo pendiente (si falla, no se cierra).
+  useImperativeHandle(ref, () => ({ guardarPendiente: async () => { if (sucio) await guardar(false) } }))
   const campo = (k: keyof ShippingDatosEnvio, label: string, ph: string) => (
     <div>
       <label className="block text-xs font-medium text-gray-500 mb-1">{label}</label>
@@ -692,10 +720,10 @@ function DatosEnvio({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Prom
           className="w-full px-3.5 py-3 rounded-xl border-2 border-gray-200 focus:border-forest-500 focus:outline-none" />
       </div>
       {sucio && (
-        <button onClick={guardar} disabled={guardando} className="w-full py-3 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
+        <button onClick={() => guardar().catch(() => null)} disabled={guardando} className="w-full py-3 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
           {guardando && <Loader2 size={16} className="animate-spin" />} Guardar datos del envío
         </button>
       )}
     </section>
   )
-}
+})

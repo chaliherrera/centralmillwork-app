@@ -91,14 +91,25 @@ async function borrarArchivos(paths: string[]) {
 }
 
 // Fotos de carga: solo imágenes (sin SVG), hasta 15 MB — mismo criterio que obra.
-export const uploadFotoShipping = multer({
+const multerFoto = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
     if (file.mimetype.startsWith('image/') && file.mimetype !== 'image/svg+xml') cb(null, true)
-    else cb(new Error('Solo se aceptan imágenes'))
+    else cb(createError('Solo se aceptan imágenes', 400))
   },
 })
+
+/** Recibe la foto ('foto') y traduce los errores de multer a mensajes claros (no 500). */
+export function uploadFotoShipping(req: Request, res: Response, next: NextFunction) {
+  multerFoto.single('foto')(req, res, (err: unknown) => {
+    if (!err) return next()
+    if (err instanceof multer.MulterError) {
+      return next(createError(err.code === 'LIMIT_FILE_SIZE' ? 'La foto pesa más de 15 MB' : 'No se pudo leer la foto', err.code === 'LIMIT_FILE_SIZE' ? 413 : 400))
+    }
+    next(err)
+  })
+}
 
 /** Segmento de path seguro: "PRY-2026-562" ok; espacios y raros → "_". */
 const seg = (s: string) => s.trim().replace(/[^A-Za-z0-9._-]+/g, '_').slice(0, 60) || 'x'
@@ -186,7 +197,7 @@ export async function kioskCrearDespacho(req: Request, res: Response, next: Next
   try {
     const { proyecto_id } = parse(crearSchema, req.body)
     const id = await tx((c) => crearDespacho(c, { proyectoId: proyecto_id, personalId: personal(req), dispositivo: req.kioskUser?.dispositivo }))
-    res.status(201).json(await getDespacho(id))
+    res.status(201).json({ id })
   } catch (e) { next(e) }
 }
 
@@ -195,7 +206,7 @@ export async function kioskActualizarDatos(req: Request, res: Response, next: Ne
     const id = intParam(req, 'id')
     const datos = parse(datosSchema, req.body)
     await tx((c) => actualizarDatos(c, id, datos))
-    res.json(await getDespacho(id))
+    res.json({ ok: true })
   } catch (e) { next(e) }
 }
 
@@ -204,7 +215,7 @@ export async function kioskAgregarItem(req: Request, res: Response, next: NextFu
     const id = intParam(req, 'id')
     const b = parse(itemSchema, req.body)
     const itemId = await tx((c) => agregarItem(c, id, { numeroItem: b.numero_item, nombreItem: b.nombre_item, opId: b.op_id }))
-    res.status(201).json({ item_id: itemId, despacho: await getDespacho(id) })
+    res.status(201).json({ item_id: itemId })
   } catch (e) { next(e) }
 }
 
@@ -290,7 +301,7 @@ export async function kioskCerrarDespacho(req: Request, res: Response, next: Nex
   try {
     const id = intParam(req, 'id')
     await tx((c) => cerrarDespacho(c, id, personal(req)))
-    res.json(await getDespacho(id))
+    res.json({ ok: true })
   } catch (e) { next(e) }
 }
 

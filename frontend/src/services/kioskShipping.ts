@@ -39,15 +39,31 @@ async function achicarFoto(file: File, max = 2400): Promise<File> {
   }
 }
 
+/**
+ * Sube la foto con un client_id FIJO para ese archivo: si el wifi del muelle corta
+ * la respuesta (timeout / sin señal) se reintenta una vez con el mismo id, y el
+ * servidor no la duplica aunque ya la hubiera guardado.
+ */
 async function subir(url: string, file: File, extra: Record<string, string> = {}) {
-  const form = new FormData()
-  form.append('foto', await achicarFoto(file))
-  form.append('client_id', nuevoClientId())
-  for (const [k, v] of Object.entries(extra)) form.append(k, v)
-  return kioskApi.post<{ foto_id: number }>(url, form, {
-    headers: { 'Content-Type': 'multipart/form-data' },
-    timeout: 90000,
-  }).then((r) => r.data)
+  const foto = await achicarFoto(file)
+  const clientId = nuevoClientId()
+  const enviar = () => {
+    const form = new FormData()
+    form.append('foto', foto)
+    form.append('client_id', clientId)
+    for (const [k, v] of Object.entries(extra)) form.append(k, v)
+    return kioskApi.post<{ foto_id: number }>(url, form, {
+      headers: { 'Content-Type': 'multipart/form-data' },
+      timeout: 90000,
+    }).then((r) => r.data)
+  }
+  try {
+    return await enviar()
+  } catch (e) {
+    const sinRespuesta = (e as { response?: unknown })?.response === undefined
+    if (!sinRespuesta) throw e
+    return enviar()
+  }
 }
 
 export const kioskShipping = {
@@ -67,13 +83,13 @@ export const kioskShipping = {
     kioskApi.get<ShippingDespacho>(`/shipping/despachos/${id}`).then((r) => r.data),
 
   crear: (proyectoId: number) =>
-    kioskApi.post<ShippingDespacho>('/shipping/despachos', { proyecto_id: proyectoId }).then((r) => r.data),
+    kioskApi.post<{ id: number }>('/shipping/despachos', { proyecto_id: proyectoId }).then((r) => r.data),
 
   actualizarDatos: (id: number, datos: ShippingDatosEnvio) =>
-    kioskApi.patch<ShippingDespacho>(`/shipping/despachos/${id}`, datos).then((r) => r.data),
+    kioskApi.patch(`/shipping/despachos/${id}`, datos).then((r) => r.data),
 
   agregarItem: (id: number, body: { numero_item: string; nombre_item?: string | null; op_id?: number | null }) =>
-    kioskApi.post<{ item_id: number; despacho: ShippingDespacho }>(`/shipping/despachos/${id}/items`, body).then((r) => r.data),
+    kioskApi.post<{ item_id: number }>(`/shipping/despachos/${id}/items`, body).then((r) => r.data),
 
   eliminarItem: (itemId: number) => kioskApi.delete(`/shipping/items/${itemId}`),
 
@@ -93,7 +109,7 @@ export const kioskShipping = {
   eliminarFoto: (fotoId: number) => kioskApi.delete(`/shipping/fotos/${fotoId}`),
 
   cerrar: (id: number) =>
-    kioskApi.post<ShippingDespacho>(`/shipping/despachos/${id}/cerrar`).then((r) => r.data),
+    kioskApi.post(`/shipping/despachos/${id}/cerrar`).then((r) => r.data),
 
   reporteHtml: (id: number) =>
     kioskApi.get<string>(`/shipping/despachos/${id}/reporte`, {

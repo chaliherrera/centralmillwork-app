@@ -17,6 +17,10 @@
 -- ─────────────────────────────────────────────────────────────────────────────
 BEGIN;
 
+-- Los ítems sugeridos leen el nombre legible de la OP. Esa columna la agrega la 123
+-- (obra); se repite acá para que shipping no dependa de que la 123 esté aplicada.
+ALTER TABLE ordenes_produccion ADD COLUMN IF NOT EXISTS nombre_item TEXT;
+
 CREATE TABLE IF NOT EXISTS shipping_despachos (
   id                   SERIAL PRIMARY KEY,
   numero               TEXT UNIQUE,                 -- SHP-AAAA-NNNN (se asigna al crear)

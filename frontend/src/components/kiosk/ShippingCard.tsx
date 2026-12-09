@@ -17,6 +17,7 @@ export default function ShippingCard() {
     queryKey: ['kiosk', 'shipping', 'despachos', 'en_carga'],
     queryFn: () => kioskShipping.despachos('en_carga'),
     enabled: habilitado === true,
+    staleTime: 0,
   })
   if (!habilitado) return null
   const n = abiertos.data?.length ?? 0

@@ -62,7 +62,7 @@ export async function renderReporteDespacho(id: number): Promise<string> {
 <title>${esc(d.numero)} · Shipping Report · Central Millwork</title>
 <style>
 :root { --cream:#faf7f0; --cream-2:#f0ebe0; --forest:#2c3126; --forest-2:#4A5240; --gold:#9B7200; --text:#1f1b14; --soft:#6b6356; --border:#dcd4c0; }
-* { box-sizing: border-box; }
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
 body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; background: var(--cream); color: var(--text); margin: 0 auto; padding: 24px; max-width: 1000px; line-height: 1.45; }
 header { border-bottom: 3px solid var(--gold); padding-bottom: 16px; margin-bottom: 20px; display: flex; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
 h1 { margin: 0; color: var(--forest); font-size: 26px; letter-spacing: -0.3px; }
@@ -100,7 +100,9 @@ footer { text-align: center; color: var(--soft); font-size: 10px; margin-top: 24
   body { background: #fff; padding: 0; max-width: none; }
   section { break-inside: auto; } h2, tr, .pieza-fotos .lbl { break-after: avoid; }
   figure img { height: 130px; }
-  .fotos { grid-template-columns: repeat(4, 1fr); }
+  /* WebKit corta mal las grillas entre páginas: en papel, fotos como bloques en línea */
+  .fotos { display: block; font-size: 0; }
+  .fotos figure { display: inline-block; width: calc(25% - 6px); margin: 0 6px 6px 0; vertical-align: top; font-size: 10px; }
 }
 </style></head><body>
 <header>

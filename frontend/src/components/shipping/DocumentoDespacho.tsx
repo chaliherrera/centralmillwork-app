@@ -20,7 +20,23 @@ export default function DocumentoDespacho({ cargar, nombre }: { cargar: () => Pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [nombre])
 
+  // En iPad/iPhone imprimir un iframe suele sacar la página de afuera (o nada):
+  // ahí se abre el documento solo en otra pestaña y se imprime desde ella.
+  const esIOS = /iPad|iPhone|iPod/.test(navigator.userAgent)
+    || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
   const imprimir = () => {
+    if (esIOS && html) {
+      const win = window.open('', '_blank')
+      if (win) {
+        win.document.write(html)
+        win.document.close()
+        let listo = false
+        const go = () => { if (listo) return; listo = true; try { win.print() } catch { /* pestaña cerrada */ } }
+        win.onload = go
+        setTimeout(go, 1200)   // document.write no siempre dispara onload
+        return
+      }
+    }
     const w = frame.current?.contentWindow
     if (w) { w.focus(); w.print() }
   }
@@ -50,6 +66,7 @@ export default function DocumentoDespacho({ cargar, nombre }: { cargar: () => Pr
         ref={frame}
         title={nombre}
         srcDoc={html}
+        sandbox="allow-same-origin allow-modals"
         className="w-full flex-1 min-h-[70vh] bg-white rounded-xl border border-gray-200"
       />
     </div>
