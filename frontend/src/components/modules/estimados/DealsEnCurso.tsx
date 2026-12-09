@@ -1,19 +1,20 @@
 import { useEffect, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
-import { Link } from 'react-router-dom'
-import { Loader2, Send, Check, Rocket, CalendarRange, UserCheck, Eye, Link2, Copy, CalendarClock, X } from 'lucide-react'
+import { Loader2, Send, Check, Rocket, CalendarRange, UserCheck, Link2, Copy, CalendarClock, X } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { ingenieriaService, type IngDealEnCurso } from '@/services/ingenieria'
 import type { PortalGanttTarea } from '@/services/portal'
 import CronogramaCliente, { ganttDesdePlan } from '@/components/schedule/CronogramaCliente'
+import { copiarLinkEnmascarado, etiquetaPortal } from '@/utils/portalLink'
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Handoff Estimados → Cliente → PM. Un mismo tracker, dos vistas:
 //   mode='estimados' → deals que esperan acción de Estimados:
 //        plan_propuesto  → "Enviar schedule al cliente"
 //        esperando_cliente → "Registrar que el cliente aprobó"
-//   mode='pm' → deals aprobados por el cliente, listos para que el PM ACTIVE.
-// El PM es quien activa: no pierde control y todo su plan se enciende de una.
+//   mode='pm' → deals aprobados por el cliente, listos para ACTIVAR (lo ve el Scheduler,
+//        que es quien activa en el proceso simplificado; PM sigue en paralelo).
+// Al activar, el proyecto arranca y todo el plan se enciende de una.
 // ─────────────────────────────────────────────────────────────────────────────
 
 const MES = ['ene', 'feb', 'mar', 'abr', 'may', 'jun', 'jul', 'ago', 'sep', 'oct', 'nov', 'dic']
@@ -28,7 +29,7 @@ const fmtDateTime = (iso: string | null) => {
 }
 
 const CHIP: Record<string, { label: string; cls: string }> = {
-  plan_propuesto:    { label: 'PM aceptó el plan',  cls: 'text-forest-700 bg-forest-100' },
+  plan_propuesto:    { label: 'Scheduler propuso el plan',  cls: 'text-forest-700 bg-forest-100' },
   esperando_cliente: { label: 'con el cliente',      cls: 'text-amber-700 bg-amber-100' },
   aprobado:          { label: 'cliente aprobó',      cls: 'text-blue-700 bg-blue-100' },
 }
@@ -52,7 +53,9 @@ export default function DealsEnCurso({ mode, emptyHint }: { mode: 'estimados' | 
   const cargar = () => ingenieriaService.dealsEnCurso()
     .then((r) => setDeals(r.data ?? []))
     .catch(() => {}).finally(() => setLoading(false))
-  useEffect(() => { cargar() }, [])
+  // Refresca solo: así, cuando el cliente aprueba en el portal, Estimados ve el cierre y
+  // el Scheduler ve el deal "listo para activar" sin tener que recargar la página.
+  useEffect(() => { cargar(); const t = setInterval(cargar, 20_000); return () => clearInterval(t) }, [])
 
   // Estimados también ve el deal 'aprobado' (como confirmación con fecha/hora) hasta que
   // el PM activa; antes desaparecía apenas el cliente aprobaba y Estimados quedaba sin cierre.
@@ -105,23 +108,19 @@ export default function DealsEnCurso({ mode, emptyHint }: { mode: 'estimados' | 
                 <span><b className="text-stone-700">{d.n_tareas}</b> tarea{d.n_tareas === 1 ? '' : 's'} en el plan</span>
               </div>
               <div className="mt-3 flex items-center gap-2 flex-wrap">
-                {/* Ver el plan que se manda al cliente (revisar antes de enviar / activar). */}
-                <Link to={`/schedule/${d.proyecto_id}`}
-                  className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 hover:bg-stone-50 text-stone-700 text-sm font-semibold px-3 py-2">
-                  <Eye size={15} /> Ver el plan
-                </Link>
+                {/* El cronograma del cliente (el Gantt) se ve con "Cronograma" (abajo). */}
                 <button onClick={() => abrirCrono(d)} disabled={cronoBusy === d.proyecto_id}
                   className="inline-flex items-center gap-1.5 rounded-lg border border-stone-300 hover:bg-stone-50 text-stone-700 text-sm font-semibold px-3 py-2">
                   {cronoBusy === d.proyecto_id ? <Loader2 className="animate-spin" size={15} /> : <CalendarClock size={15} />} Cronograma
                 </button>
                 {mode === 'estimados' && d.deal_estado === 'plan_propuesto' && (
-                  <button onClick={() => accion(d, () => ingenieriaService.enviarCliente(d.proyecto_id), 'Schedule enviado al cliente')} disabled={isBusy}
+                  <button onClick={() => accion(d, () => ingenieriaService.enviarCliente(d.proyecto_id), 'Link del portal listo abajo — copialo y mandáselo al cliente (el sistema no manda mails)')} disabled={isBusy}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-forest-600 hover:bg-forest-700 disabled:opacity-50 text-white text-sm font-semibold px-3.5 py-2">
-                    {isBusy ? <Loader2 className="animate-spin" size={15} /> : <Send size={15} />} Enviar schedule al cliente
+                    {isBusy ? <Loader2 className="animate-spin" size={15} /> : <Send size={15} />} Preparar link para el cliente
                   </button>
                 )}
                 {mode === 'estimados' && d.deal_estado === 'esperando_cliente' && (
-                  <button onClick={() => accion(d, () => ingenieriaService.clienteAprobo(d.proyecto_id), 'Aprobación registrada — el PM lo verá para activar')} disabled={isBusy}
+                  <button onClick={() => accion(d, () => ingenieriaService.clienteAprobo(d.proyecto_id), 'Aprobación registrada — subí el contrato y el Scheduler activará el proyecto')} disabled={isBusy}
                     className="inline-flex items-center gap-1.5 rounded-lg bg-forest-600 hover:bg-forest-700 disabled:opacity-50 text-white text-sm font-semibold px-3.5 py-2">
                     {isBusy ? <Loader2 className="animate-spin" size={15} /> : <Check size={15} />} El cliente aprobó
                   </button>
@@ -133,9 +132,10 @@ export default function DealsEnCurso({ mode, emptyHint }: { mode: 'estimados' | 
                   </button>
                 )}
                 <span className="text-[11px] text-stone-400">
-                  {d.deal_estado === 'plan_propuesto' && 'El PM aceptó — mandale el schedule al cliente para su OK.'}
+                  {d.deal_estado === 'plan_propuesto' && 'El Scheduler propuso el plan — copiá el link del portal y mandáselo al cliente para su OK.'}
                   {d.deal_estado === 'esperando_cliente' && 'Esperando el OK del cliente. Registralo cuando responda.'}
-                  {d.deal_estado === 'aprobado' && esPM && 'El cliente ya aprobó. Activá para poner el plan en marcha.'}
+                  {d.deal_estado === 'aprobado' && esPM && 'El cliente ya aprobó. Activá para poner todo el plan en marcha.'}
+                  {d.deal_estado === 'aprobado' && !esPM && 'El cliente aprobó. Subí el contrato firmado en tu escritorio; el Scheduler activa el proyecto.'}
                 </span>
               </div>
               {/* Estimados: confirmación de que el cliente aprobó (con fecha y hora). Queda
@@ -145,7 +145,7 @@ export default function DealsEnCurso({ mode, emptyHint }: { mode: 'estimados' | 
                   <UserCheck size={15} className="text-emerald-600 shrink-0 mt-0.5" />
                   <span>
                     <b>El cliente aprobó el schedule</b>{fmtDateTime(d.deal_aprobado_at) && <> el <b>{fmtDateTime(d.deal_aprobado_at)}</b></>}.
-                    <span className="text-emerald-700"> Esperando que el PM active el proyecto.</span>
+                    <span className="text-emerald-700"> Subí el contrato firmado en tu escritorio (arriba). El Scheduler activa el proyecto.</span>
                   </span>
                 </div>
               )}
@@ -156,7 +156,7 @@ export default function DealsEnCurso({ mode, emptyHint }: { mode: 'estimados' | 
                   <span className="text-[10px] font-bold uppercase tracking-wide text-stone-500 shrink-0">Portal del cliente</span>
                   <input readOnly value={portalLink} onFocus={(e) => e.currentTarget.select()}
                     className="flex-1 min-w-[160px] text-[11px] text-stone-600 bg-white border border-stone-200 rounded px-2 py-1" />
-                  <button onClick={() => { navigator.clipboard?.writeText(portalLink); toast.success('Link copiado') }}
+                  <button onClick={async () => { const ok = await copiarLinkEnmascarado(portalLink, etiquetaPortal(d.codigo, d.nombre)); ok ? toast.success('Link copiado (listo para pegar en un email)') : toast.error('No se pudo copiar') }}
                     className="inline-flex items-center gap-1 text-xs font-semibold text-stone-600 hover:text-stone-900 border border-stone-300 rounded-lg px-2.5 py-1.5">
                     <Copy size={13} /> Copiar
                   </button>

@@ -12,7 +12,7 @@ function fmtDia(iso: string | null): string {
 // con su disponibilidad, respetando la entrega fija) → confirmar → reasigna TODAS las
 // tareas de ingeniería + recalcula. Reusado en la bandeja del PM (revisión del plan) y en
 // la vista "Por proyecto". `ingenieros` es opcional: si no viene, trae los activos.
-export default function CambiarIngeniero({ proyectoExt, propuesto, ingenieros, onDone, label = 'Cambiar ingeniero propuesto' }: {
+export default function CambiarIngeniero({ proyectoExt, propuesto, ingenieros, onDone, label = 'Cambiar ingeniero' }: {
   proyectoExt: string; propuesto?: string; ingenieros?: string[]; onDone: () => void; label?: string
 }) {
   const [abierto, setAbierto] = useState(false)
@@ -58,12 +58,12 @@ export default function CambiarIngeniero({ proyectoExt, propuesto, ingenieros, o
       <div className="bg-white rounded-2xl max-w-md w-full p-5 shadow-xl" onClick={(e) => e.stopPropagation()}>
         <div className="flex items-center gap-2 mb-1">
           <UserCog size={18} className="text-forest-600" />
-          <h3 className="font-semibold text-stone-800">Cambiar ingeniero propuesto</h3>
+          <h3 className="font-semibold text-stone-800">{propuesto ? 'Cambiar ingeniero' : 'Elegir ingeniero'}</h3>
           <button onClick={cerrar} className="ml-auto text-stone-400 hover:text-stone-700"><X size={18} /></button>
         </div>
         <p className="text-[12.5px] text-stone-500 mb-3">
-          Reasigna <b>todas</b> las tareas de ingeniería al nuevo y recalcula el plan según cuándo se libera.
-          Actual: <b className="text-stone-700">{propuesto ?? '—'}</b>.
+          Asigna <b>todas</b> las tareas de ingeniería al ingeniero que elijas y recalcula el plan según cuándo se libera.
+          {propuesto ? <> Actual: <b className="text-stone-700">{propuesto}</b>.</> : <> Todavía no hay ninguno elegido.</>}
         </p>
         <select value={sel} onChange={(e) => pedirPreview(e.target.value)}
           className="w-full border border-stone-300 rounded-lg px-3 py-2 text-sm text-stone-800">
@@ -73,7 +73,23 @@ export default function CambiarIngeniero({ proyectoExt, propuesto, ingenieros, o
 
         {busy && !prev && <div className="text-center py-4 text-stone-400"><Loader2 className="animate-spin inline" size={18} /></div>}
 
-        {prev && (
+        {prev && prev.sin_fechas && (
+          <div className="mt-3 space-y-2">
+            <div className="rounded-xl border border-stone-200 bg-stone-50 px-3 py-2.5 text-[13px] text-stone-600">
+              Se asignan las <b>{prev.n_tareas}</b> tareas de ingeniería a <b className="text-stone-800">{prev.ingeniero_nuevo}</b>.
+              Las fechas las ponés vos después (a mano o con <b>Proponer fechas</b>).
+            </div>
+            <div className="flex justify-end gap-2">
+              <button onClick={cerrar} disabled={busy} className="px-3 py-2 text-sm font-medium text-stone-500 hover:text-stone-800">Cancelar</button>
+              <button onClick={confirmar} disabled={busy}
+                className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-forest-600 hover:bg-forest-700 disabled:opacity-50 text-white text-sm font-semibold">
+                {busy ? <Loader2 className="animate-spin" size={15} /> : <Check size={15} />} Asignar ingeniero
+              </button>
+            </div>
+          </div>
+        )}
+
+        {prev && !prev.sin_fechas && (
           <div className="mt-3 space-y-2">
             <div className={`rounded-xl border px-3 py-2.5 ${prev.entra ? 'border-emerald-200 bg-emerald-50/60' : 'border-rose-200 bg-rose-50/60'}`}>
               <div className="flex items-center gap-2 text-sm">

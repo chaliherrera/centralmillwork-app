@@ -3,7 +3,7 @@ import {
   LayoutDashboard, FolderOpen, ShoppingCart,
   Package, Truck, Users, ChevronLeft, ChevronRight, ShieldCheck,
   Factory, Inbox, Beaker, Layers, FileSignature, DraftingCompass, ClipboardList, Wallet, Send, Ruler,
-  Route as RouteIcon, FileText,
+  Route as RouteIcon, FileText, MonitorSmartphone,
 } from 'lucide-react'
 import { useState } from 'react'
 import { useQuery } from '@tanstack/react-query'
@@ -24,30 +24,36 @@ interface NavItem {
   label: string
   icon: React.ElementType
   roles: UserRole[]
+  // Etiqueta distinta según el rol que mira (misma ruta, mismo tablero). Se usa para
+  // que el PM siga viendo "PM" y el Scheduler vea "Scheduler" en el escritorio /pm.
+  labelByRole?: Partial<Record<UserRole, string>>
 }
 
 // VIEWER (agregado 2026-07-17): rol de solo lectura. Ve todos los módulos
 // operativos que representan el flujo del negocio, pero NO ve Tareas (inbox
 // personal de ADMIN, no aplica a observador) ni Usuarios (gestión sensible).
 const NAV_ITEMS: NavItem[] = [
-  { to: '/',               label: 'Dashboard',         icon: LayoutDashboard, roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','PRODUCTION','SHOP_MANAGER','VIEWER'] },
-  { to: '/schedule',       label: 'Schedule',           icon: RouteIcon,       roles: ['ADMIN','PROJECT_MANAGEMENT','SHOP_MANAGER','ENGINEERING','VIEWER'] },
-  { to: '/proyectos',      label: 'Proyectos',          icon: FolderOpen,      roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SHOP_MANAGER','ENGINEERING','VIEWER'] },
-  { to: '/informes',       label: 'Informes',           icon: FileText,        roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SHOP_MANAGER','VIEWER'] },
-  { to: '/estimados',      label: 'Estimados',          icon: FileSignature,   roles: ['ADMIN','PROJECT_MANAGEMENT'] },
-  { to: '/ingenieria',     label: 'Ingeniería',         icon: DraftingCompass, roles: ['ADMIN','ENGINEERING','PROJECT_MANAGEMENT'] },
-  { to: '/pm',             label: 'PM',                 icon: ClipboardList,   roles: ['ADMIN','PROJECT_MANAGEMENT'] },
+  { to: '/',               label: 'Dashboard',         icon: LayoutDashboard, roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','PRODUCTION','SHOP_MANAGER','VIEWER'] },
+  // Journey (ex "Schedule"): vista de cartera. La ven los mismos roles que veían "Schedule"
+  // en producción (PM, Shop, Ingeniería, Viewer) + el nuevo Scheduler. Solo cambió el nombre.
+  { to: '/schedule',       label: 'Journey',            icon: RouteIcon,       roles: ['ADMIN','PROJECT_MANAGEMENT','SCHEDULER','SHOP_MANAGER','ENGINEERING','VIEWER'] },
+  { to: '/proyectos',      label: 'Proyectos',          icon: FolderOpen,      roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','SHOP_MANAGER','ENGINEERING','VIEWER'] },
+  { to: '/informes',       label: 'Informes',           icon: FileText,        roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','SHOP_MANAGER','VIEWER'] },
+  { to: '/estimados',      label: 'Estimados',          icon: FileSignature,   roles: ['ADMIN','PROJECT_MANAGEMENT','ESTIMADOS'] },
+  { to: '/ingenieria',     label: 'Ingeniería',         icon: DraftingCompass, roles: ['ADMIN','ENGINEERING','PROJECT_MANAGEMENT','SCHEDULER'] },
+  { to: '/pm',             label: 'Scheduler',          icon: ClipboardList,   roles: ['ADMIN','PROJECT_MANAGEMENT','SCHEDULER'], labelByRole: { PROJECT_MANAGEMENT: 'PM' } },
+  { to: '/portal-console', label: 'Portal cliente',     icon: MonitorSmartphone, roles: ['ADMIN','PROJECT_MANAGEMENT','SCHEDULER'] },
   { to: '/finanzas',       label: 'Finanzas',           icon: Wallet,          roles: ['ADMIN','CONTABILIDAD'] },
-  { to: '/logistica',      label: 'Logística',          icon: Send,            roles: ['ADMIN','LOGISTICA','PROJECT_MANAGEMENT'] },
-  { to: '/field',          label: 'Campo',              icon: Ruler,           roles: ['ADMIN','FIELD','ENGINEERING','PROJECT_MANAGEMENT'] },
-  { to: '/ordenes-compra', label: 'Órdenes de Compra',  icon: ShoppingCart,    roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','PRODUCTION','CONTABILIDAD','VIEWER'] },
-  { to: '/materiales',     label: 'Materiales MTO',     icon: Package,         roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','PRODUCTION','ENGINEERING','VIEWER'] },
+  { to: '/logistica',      label: 'Logística',          icon: Send,            roles: ['ADMIN','LOGISTICA','PROJECT_MANAGEMENT','SCHEDULER'] },
+  { to: '/field',          label: 'Campo',              icon: Ruler,           roles: ['ADMIN','FIELD','ENGINEERING','PROJECT_MANAGEMENT','SCHEDULER'] },
+  { to: '/ordenes-compra', label: 'Órdenes de Compra',  icon: ShoppingCart,    roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','PRODUCTION','CONTABILIDAD','VIEWER'] },
+  { to: '/materiales',     label: 'Materiales MTO',     icon: Package,         roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','PRODUCTION','ENGINEERING','VIEWER'] },
   { to: '/mtos',           label: 'Control MTOs',       icon: Layers,          roles: ['ADMIN','PROCUREMENT','VIEWER'] },
   { to: '/recepciones',    label: 'Recepciones',        icon: Truck,           roles: ['ADMIN','PROCUREMENT','PRODUCTION','SHOP_MANAGER','VIEWER'] },
   { to: '/proveedores',    label: 'Proveedores',        icon: Users,           roles: ['ADMIN','PROCUREMENT','VIEWER'] },
   { to: '/produccion',     label: 'Producción',         icon: Factory,         roles: ['ADMIN','SHOP_MANAGER','VIEWER'] },
   { to: '/muestras',       label: 'Muestras',           icon: Beaker,          roles: ['ADMIN','ENGINEERING','SHOP_MANAGER','PROCUREMENT','VIEWER'] },
-  { to: '/tareas',         label: 'Tareas',             icon: Inbox,           roles: ['ADMIN','PROCUREMENT','SHOP_MANAGER','ENGINEERING','PROJECT_MANAGEMENT'] },
+  { to: '/tareas',         label: 'Tareas',             icon: Inbox,           roles: ['ADMIN','PROCUREMENT','SHOP_MANAGER','ENGINEERING','PROJECT_MANAGEMENT','SCHEDULER'] },
   { to: '/usuarios',       label: 'Usuarios',           icon: ShieldCheck,     roles: ['ADMIN'] },
 ]
 
@@ -114,7 +120,9 @@ export default function Sidebar() {
 
       {/* Navigation */}
       <nav className="flex-1 py-5 space-y-0.5 px-3 overflow-y-auto">
-        {visibleItems.map(({ to, label, icon: Icon }) => (
+        {visibleItems.map(({ to, label: baseLabel, icon: Icon, labelByRole }) => {
+          const label = (user && labelByRole?.[user.rol]) || baseLabel
+          return (
           <NavLink
             key={to}
             to={to}
@@ -150,7 +158,8 @@ export default function Sidebar() {
                   title="Te toca ahora">{badgeDe(to) > 99 ? '99+' : badgeDe(to)}</span>
             )}
           </NavLink>
-        ))}
+          )
+        })}
       </nav>
 
       {/* Footer */}

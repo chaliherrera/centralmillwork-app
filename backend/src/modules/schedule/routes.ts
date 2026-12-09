@@ -1,6 +1,6 @@
 import { Router } from 'express'
 import { requireRole } from '../../middleware/auth'
-import { getPlan, generarPlanHandler, recalcularHandler, crearPortalTokenHandler, listPortalTokensHandler, revocarPortalTokenHandler, registrarHitoHandler, cambiarFechaObjetivoHandler, factibilidadHandler, proyectosOverviewHandler } from './controllers/schedulePlan.controller'
+import { getPlan, generarPlanHandler, recalcularHandler, crearPortalTokenHandler, listPortalTokensHandler, revocarPortalTokenHandler, portalPreviewHandler, registrarHitoHandler, cambiarFechaObjetivoHandler, factibilidadHandler, proyectosOverviewHandler } from './controllers/schedulePlan.controller'
 import { uploadSubmittal, uploadSubmittalHandler, listSubmittalsHandler, uploadArchivo, uploadArchivoHitoHandler, listArchivosHitoHandler, uploadPlanoCampoHandler } from './controllers/submittals.controller'
 import { uploadFoto, installQueueHandler, listItemsHandler, marcarItemHandler, desmarcarItemHandler, listPunchHandler, crearPunchHandler, resolverPunchHandler, signoffHandler } from './controllers/field.controller'
 import { uploadContrato, intakeHandler } from './controllers/intake.controller'
@@ -8,14 +8,14 @@ import { uploadContrato, intakeHandler } from './controllers/intake.controller'
 const router = Router()
 
 const SCHEDULE_READ = requireRole(
-  'ADMIN', 'PROJECT_MANAGEMENT', 'PROCUREMENT', 'PRODUCTION',
+  'ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'ESTIMADOS', 'PROCUREMENT', 'PRODUCTION',
   'SHOP_MANAGER', 'ENGINEERING', 'CONTABILIDAD', 'LOGISTICA', 'VIEWER'
 )
-const SCHEDULE_WRITE = requireRole('ADMIN', 'PROJECT_MANAGEMENT')
+const SCHEDULE_WRITE = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER')
 // Registrar un hito = el área dueña. Más amplio que WRITE (el ownership fino se
 // formaliza más adelante; por ahora cualquier rol interno con escritura puede).
 const SCHEDULE_REGISTRAR = requireRole(
-  'ADMIN', 'PROJECT_MANAGEMENT', 'ENGINEERING', 'PROCUREMENT', 'PRODUCTION', 'SHOP_MANAGER', 'CONTABILIDAD', 'LOGISTICA'
+  'ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'ENGINEERING', 'PROCUREMENT', 'PRODUCTION', 'SHOP_MANAGER', 'CONTABILIDAD', 'LOGISTICA'
 )
 
 // Índice de la cartera: todos los proyectos con schedule y su estado (nav "Schedule").
@@ -33,9 +33,10 @@ router.post('/proyecto/:id/portal-token',  SCHEDULE_WRITE, crearPortalTokenHandl
 // listan (no VIEWER) y pueden revocarlos.
 router.get ('/proyecto/:id/portal-tokens', SCHEDULE_WRITE, listPortalTokensHandler)
 router.post('/proyecto/:id/portal-token/:tokenId/revocar', SCHEDULE_WRITE, revocarPortalTokenHandler)
+router.get ('/proyecto/:id/portal-preview', SCHEDULE_READ, portalPreviewHandler)   // Consola del portal: previsualizar sin token
 router.post('/proyecto/:id/hito/:codigo/registrar', SCHEDULE_REGISTRAR, registrarHitoHandler)
 
-const SCHEDULE_ENGINEERING = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'ENGINEERING')
+const SCHEDULE_ENGINEERING = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'ENGINEERING')
 router.get ('/proyecto/:id/submittals', SCHEDULE_READ, listSubmittalsHandler)
 router.post('/proyecto/:id/submittals', SCHEDULE_ENGINEERING, uploadSubmittal.single('planos'), uploadSubmittalHandler)
 router.get ('/proyecto/:id/hito/:codigo/archivos', SCHEDULE_READ, listArchivosHitoHandler)
@@ -45,7 +46,7 @@ router.post('/tarea/:tareaId/plano-campo', SCHEDULE_ENGINEERING, uploadArchivo.s
 
 // Field / Install — punch list + sign-off en obra (desde el móvil).
 // El check-in (I-04) y el avance (I-05) reusan el endpoint de archivo de arriba.
-const SCHEDULE_FIELD = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'PRODUCTION', 'SHOP_MANAGER')
+const SCHEDULE_FIELD = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'PRODUCTION', 'SHOP_MANAGER')
 router.get ('/install-queue',             SCHEDULE_READ,  installQueueHandler)
 router.get ('/proyecto/:id/items',        SCHEDULE_READ,  listItemsHandler)
 router.post('/proyecto/:id/items/:opId/instalar',  SCHEDULE_FIELD, uploadFoto.single('foto'), marcarItemHandler)

@@ -7,17 +7,18 @@ import pool from '../../../db/pool'
 import { createError } from '../../../middleware/errorHandler'
 import {
   getResumen, listProyectos, listTareas, getCargaPorIngeniero, getTareasDeCelda,
-  getCargaPorEtapa, getProyectosDeEtapa,
+  getCargaPorEtapa, getProyectosDeEtapa, getLookaheadEtapa,
   crearTarea, actualizarTarea, reportarAvance, getPlanProyecto,
   borrarTareaConReconexion, agregarDep, borrarDep, listReprogramaciones, recomputarYGuardar,
   reabrirShopDrawingsPorRechazo, cerrarGatePorAprobacion, cerrarReleasePorSdUpdate,
-  aplicarCambiosDeps, moverTarea, reasignarIngeniero, reordenarVisual,
+  aplicarCambiosDeps, moverTarea, reasignarIngeniero, reordenarVisual, setPredecesores, guardarBaseline, fijarFechaTarea,
 } from '../domain/tareas'
 import { listReservasPendientes, liberarReserva } from '../domain/reservas'
 import { listIngenieros, actualizarIngeniero } from '../domain/ingenieros'
 import {
-  generarPlanIngenieria, aceptarPlanPM,
+  generarPlanIngenieria, aceptarPlanPM, proponerFechasBorrador, generarPropuestaBorrador,
   enviarAClienteDeal, registrarAprobacionCliente, activarProyecto, listDealsEnCurso,
+  listPendientesScheduler,
 } from '../domain/plan_inicial'
 import { estadoDeposito, overrideGate, listDepositosBloqueando, listPagosPorCobrar } from '../domain/deposito'
 import { listMuestrasPorProyecto } from '../domain/muestras'
@@ -32,19 +33,56 @@ function pid(req: Request): number {
   return id
 }
 
-// POST /api/ingenieria/proyecto/:id/reservar
-// Estimados envía al PM → se genera el plan SUGERIDO completo (origen='sugerencia',
-// no bloquea capacidad dura) y el deal pasa a 'esperando_pm'.
+// POST /api/ingenieria/proyecto/:id/reservar  — "Armar plan" del Scheduler.
+// Proceso simplificado: crea el BORRADOR del plan (18 pasos EN ORDEN, con las duraciones
+// de la plantilla, SIN ingeniero y SIN fechas). El Gantt queda vacío hasta que el
+// Scheduler elija ingeniero y ponga/proponga las fechas. El deal pasa a 'esperando_pm'
+// (= con el Scheduler, plan en construcción).
 export async function reservarHandler(req: Request, res: Response, next: NextFunction) {
   const client = await pool.connect()
   try {
     const id = pid(req)
     await client.query('BEGIN')
-    const r = await generarPlanIngenieria(client, id, { origen: 'sugerencia' })
+    const r = await generarPlanIngenieria(client, id, { origen: 'sugerencia', modo: 'borrador' })
     if (!r.error) await client.query(`UPDATE proyectos SET deal_estado = 'esperando_pm' WHERE id = $1`, [id])
     await client.query('COMMIT')
     if (r.error) return next(createError(r.error, 400))
     res.status(201).json({ data: r })
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e) } finally { client.release() }
+}
+// POST /api/ingenieria/proyecto/:id/proponer-fechas — ayuda: enciende el ancla y el CPM
+// calcula un cronograma de arranque desde las duraciones + dependencias (el Scheduler ajusta).
+export async function proponerFechasHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const r = await proponerFechasBorrador(pool, pid(req))
+    if (!r.ok) return next(createError(r.error ?? 'no se pudo proponer fechas', 400))
+    res.json({ data: r })
+  } catch (e) { next(e) }
+}
+// POST /api/ingenieria/proyecto/:id/generar-propuesto — el Scheduler da por listas las
+// fechas → se muestran Entrega estimada / Termina / Holgura.
+export async function generarPropuestaHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const r = await generarPropuestaBorrador(pool, pid(req))
+    if (!r.ok) return next(createError(r.error ?? 'no se pudo generar la propuesta', 400))
+    res.json({ data: r })
+  } catch (e) { next(e) }
+}
+// POST /api/ingenieria/proyecto/:id/enviar-estimados — concluye la tarea del Scheduler:
+// endurece el plan (sugerencia→app) y se lo pasa a Estimados (deal → 'plan_propuesto').
+// Exige que la propuesta ya esté generada (fechas listas).
+export async function enviarEstimadosHandler(req: Request, res: Response, next: NextFunction) {
+  const client = await pool.connect()
+  try {
+    const id = pid(req)
+    await client.query('BEGIN')
+    const { rows } = await client.query<{ pg: boolean | null }>(
+      `SELECT ip.propuesta_generada AS pg FROM ing_proyectos ip JOIN proyectos p ON p.id = ip.proyecto_id WHERE p.id = $1`, [id])
+    if (!rows[0]?.pg) { await client.query('ROLLBACK').catch(() => {}); return next(createError('generá el plan propuesto antes de enviarlo a Estimados', 400)) }
+    const r = await aceptarPlanPM(client, id)
+    await client.query('COMMIT')
+    if (r.error) return next(createError(r.error, 400))
+    res.json({ data: r })
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e) } finally { client.release() }
 }
 // GET /api/ingenieria/reservas-pendientes
@@ -73,6 +111,10 @@ export async function liberarReservaHandler(req: Request, res: Response, next: N
 // GET /api/ingenieria/deals — deals en curso (tracker de Estimados + activar del PM)
 export async function dealsEnCursoHandler(_req: Request, res: Response, next: NextFunction) {
   try { res.json({ data: await listDealsEnCurso(pool) }) } catch (e) { next(e) }
+}
+// GET /api/ingenieria/scheduler/pendientes — bandeja del Scheduler (take-offs esperando plan)
+export async function pendientesSchedulerHandler(_req: Request, res: Response, next: NextFunction) {
+  try { res.json({ data: await listPendientesScheduler(pool) }) } catch (e) { next(e) }
 }
 // POST /api/ingenieria/proyecto/:id/enviar-cliente — Estimados manda el schedule al cliente
 export async function enviarClienteHandler(req: Request, res: Response, next: NextFunction) {
@@ -147,6 +189,19 @@ export async function etapaDetalleHandler(req: Request, res: Response, next: Nex
   } catch (e) { next(e) }
 }
 
+// GET /api/ingenieria/lookahead?etapa=<clave>&desde=<YYYY-MM-DD>&semanas=<1..8>
+// Día a día de una etapa en un rango de semanas, across proyectos (simultaneidad + ítems).
+export async function lookaheadHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const etapa = typeof req.query.etapa === 'string' ? req.query.etapa : ''
+    const desde = typeof req.query.desde === 'string' ? req.query.desde : ''
+    const semanas = Math.max(1, Math.min(8, parseInt(String(req.query.semanas ?? '3'), 10) || 3))
+    if (!etapa || !/^\d{4}-\d{2}-\d{2}$/.test(desde)) return next(createError('faltan etapa/desde (YYYY-MM-DD)', 400))
+    const hasta = new Date(Date.parse(desde + 'T00:00:00Z') + (semanas * 7 - 1) * 86_400_000).toISOString().slice(0, 10)
+    res.json({ data: await getLookaheadEtapa(pool, etapa, desde, hasta) })
+  } catch (e) { next(e) }
+}
+
 // GET /api/ingenieria/plan?proyecto=<proyecto_ext>  → tareas + dependencias + holgura/riesgo
 export async function planHandler(req: Request, res: Response, next: NextFunction) {
   try {
@@ -166,6 +221,7 @@ const tareaSchema = z.object({
   fecha_fin: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).nullish(),
   estado: z.enum(['pendiente', 'en_curso', 'hecha', 'na']).optional(),
   comentario: z.string().max(1000).nullish(),
+  avance_pct: z.number().min(0).max(1).nullish(),  // % manual del Scheduler (0..1) para tareas de diseño
 })
 
 export async function crearTareaHandler(req: Request, res: Response, next: NextFunction) {
@@ -241,21 +297,25 @@ export async function avanceTareaHandler(req: Request, res: Response, next: Next
   if (!parsed.success || Object.keys(parsed.data).length === 0)
     return next(createError('Datos inválidos', 400))
   try {
-    // Orden de la ruta: no se puede COMPLETAR una tarea si sus predecesores FS que son
-    // trabajo del ingeniero todavía no están hechos. Cubre el pedido de Chali (field
-    // measurements DEBE estar completo antes de SD update) de forma general y segura
-    // (solo mira predecesores de rol ingeniería/field, no los auto de Compras/Producción).
+    // Orden de la ruta: no se puede COMPLETAR una tarea si sus predecesores que son
+    // trabajo del ingeniero todavía no están hechos. Frenan los tipos cuyo plan dice
+    // que la predecesora termina antes/junto: FS (fin→inicio) y FF (fin→fin, decisión
+    // Chali 2026-11-16). SS/SF NO frenan el cierre (acotan el inicio, no el fin).
+    // Las dependencias con candado abierto (ignorada_at) NO frenan — consistente con el
+    // escritorio. Solo mira predecesores de rol ingeniería/field (no los auto de Compras).
     if (parsed.data.estado === 'hecha' || parsed.data.fecha_fin_real) {
-      const { rows: pend } = await pool.query<{ nombre: string }>(
-        `SELECT dd.nombre
+      const { rows: pend } = await pool.query<{ nombre: string; tipo: string }>(
+        `SELECT dd.nombre, td.tipo
            FROM ing_tarea_deps td
            JOIN ing_tareas dd ON dd.id = td.depende_de_id
            JOIN ing_tarea_tipos dtt ON dtt.id = dd.tipo_id
-          WHERE td.tarea_id = $1 AND td.tipo = 'FS'
+          WHERE td.tarea_id = $1 AND td.tipo IN ('FS', 'FF')
+            AND td.ignorada_at IS NULL
             AND dtt.rol IN ('ingenieria', 'field')
             AND dd.estado NOT IN ('hecha', 'na')`, [id])
       if (pend.length) {
-        return next(createError(`Falta completar primero: ${pend.map((p) => p.nombre).join(', ')}`, 400))
+        const lista = pend.map((p) => (p.tipo === 'FF' ? `${p.nombre} (debe terminar junto)` : p.nombre)).join(', ')
+        return next(createError(`Falta completar primero: ${lista}`, 400))
       }
     }
     const ok = await reportarAvance(pool, id, parsed.data)
@@ -350,6 +410,49 @@ export async function bulkDepsHandler(req: Request, res: Response, next: NextFun
     if (!r.ok) return next(createError(r.error ?? 'no se pudo aplicar', 400))
     res.json({ data: r })
   } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e) } finally { client.release() }
+}
+
+// PUT /api/ingenieria/tareas/:id/predecesores  { texto, dry_run? }
+// Reemplaza los predecesores de una tarea desde el texto estilo MS Project ("5FF+2d,3SS").
+// 422 con la lista de errores si el texto es inválido; 400 si el cambio crea un ciclo.
+export async function setPredecesoresHandler(req: Request, res: Response, next: NextFunction) {
+  const id = parseInt(String(req.params.id), 10)
+  if (Number.isNaN(id)) return next(createError('id inválido', 400))
+  const texto = typeof req.body?.texto === 'string' ? req.body.texto : ''
+  const dryRun = req.body?.dry_run === true
+  const client = await pool.connect()
+  try {
+    await client.query('BEGIN')
+    const r = await setPredecesores(client, id, texto, dryRun)
+    await client.query('COMMIT')
+    if ('errores' in r) return res.status(422).json({ message: 'Revisá los predecesores', errores: r.errores })
+    if (!r.ok) return next(createError(r.error ?? 'no se pudo aplicar', 400))
+    res.json({ data: r })
+  } catch (e) { await client.query('ROLLBACK').catch(() => {}); next(e) } finally { client.release() }
+}
+
+// PUT /api/ingenieria/tareas/:id/fecha  { campo:'inicio'|'fin', fecha:string|null }
+// Fija (o libera con fecha=null) la tarea a una fecha vía el piso no_antes_de (restricción MSP).
+export async function fijarFechaHandler(req: Request, res: Response, next: NextFunction) {
+  const id = parseInt(String(req.params.id), 10)
+  if (Number.isNaN(id)) return next(createError('id inválido', 400))
+  const campo = req.body?.campo === 'fin' ? 'fin' : 'inicio'
+  const fecha = typeof req.body?.fecha === 'string' && req.body.fecha ? req.body.fecha : null
+  try {
+    const r = await fijarFechaTarea(pool, id, campo, fecha)
+    if (!r.ok) return next(createError(r.error ?? 'no se pudo fijar la fecha', 400))
+    res.json({ data: { ok: true } })
+  } catch (e) { next(e) }
+}
+
+// POST /api/ingenieria/proyecto/:ext/baseline  { nota? } — congela la línea base
+export async function guardarBaselineHandler(req: Request, res: Response, next: NextFunction) {
+  const ext = String(req.params.ext)
+  const nota = typeof req.body?.nota === 'string' ? req.body.nota : null
+  try {
+    const r = await guardarBaseline(pool, ext, req.user?.id ?? null, nota)
+    res.status(201).json({ data: r })
+  } catch (e) { next(e) }
 }
 
 // POST /api/ingenieria/tareas/:id/mover  { after_id, before_id, dry_run? }

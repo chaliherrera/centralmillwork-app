@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import { ClipboardList, Inbox, Gauge, Users, Loader2 } from 'lucide-react'
-import ReservasPendientes from '@/components/modules/estimados/ReservasPendientes'
+import PendientesScheduler from '@/components/modules/estimados/PendientesScheduler'
 import DealsEnCurso from '@/components/modules/estimados/DealsEnCurso'
 import ReprogramacionesPendientes from '@/components/modules/ingenieria/ReprogramacionesPendientes'
 import DepositosBloqueando from '@/components/modules/ingenieria/DepositosBloqueando'
@@ -26,15 +26,15 @@ export default function ProjectMgmt() {
     `inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${tab === t ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`
 
   return (
-    <div className="py-6 px-2">
-      <div className="max-w-[1180px] mx-auto">
-        <div className="flex items-center gap-3 mb-4">
-          <div className="w-11 h-11 rounded-2xl bg-forest-50 flex items-center justify-center">
-            <ClipboardList className="text-forest-600" size={22} />
+    <div className="py-4 px-2">
+      <div className="flex flex-wrap items-center gap-x-4 gap-y-2 mb-3">
+        <div className="flex items-center gap-3">
+          <div className="w-10 h-10 rounded-2xl bg-forest-50 flex items-center justify-center shrink-0">
+            <ClipboardList className="text-forest-600" size={20} />
           </div>
           <div>
-            <h1 className="text-xl font-bold text-stone-900">PM · Dirección de proyecto</h1>
-            <p className="text-sm text-stone-500">Tu bandeja y la gestión de recursos de Ingeniería, en un solo lugar.</p>
+            <h1 className="text-lg font-bold text-stone-900 leading-tight">Dirección de proyecto</h1>
+            <p className="text-xs text-stone-500 leading-tight">Tu bandeja y la gestión de recursos de Ingeniería, en un solo lugar.</p>
           </div>
         </div>
         <div className="inline-flex rounded-xl border border-stone-200 bg-white p-1 text-sm">
@@ -46,12 +46,13 @@ export default function ProjectMgmt() {
 
       {tab === 'bandeja' && (
         <div className="max-w-3xl mx-auto space-y-5 mt-4">
+          {/* Fase 2: take-offs que Estimados mandó, esperando que el Scheduler arme el plan. */}
+          <PendientesScheduler onArmar={onRevisar} />
           <PagosPorCobrar />
           {/* Instalaciones (handoff 3 etapas): el PM inicia y, tras la verificación de Campo, cierra. */}
           <InstalacionesPM />
           <DepositosBloqueando onRevisar={onRevisar} />
           <ReprogramacionesPendientes onRevisar={onRevisar} />
-          <ReservasPendientes onRevisar={onRevisar} />
           <DealsEnCurso mode="pm" />
           {/* Piedra (countertops): proveedor externo, 100% del PM. Los 3 pasos (medición →
               fabricación → instalación) aparecen acá encadenados. Solo si hay algo (hideWhenEmpty). */}

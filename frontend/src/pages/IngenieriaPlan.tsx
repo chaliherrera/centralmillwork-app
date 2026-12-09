@@ -1,10 +1,15 @@
 import { Fragment, useEffect, useMemo, useState } from 'react'
-import { Users, Layers, ClipboardList, Plus, X, Loader2, Trash2, Gauge, Check, FolderKanban, Activity, AlertTriangle, Wallet, Lock, LockOpen, FlaskConical, Package, Wrench, CalendarClock, ChevronUp, ChevronDown, GripVertical, Split } from 'lucide-react'
+import { Users, Layers, ClipboardList, Plus, X, Loader2, Trash2, Gauge, Check, FolderKanban, Activity, AlertTriangle, Wallet, Lock, LockOpen, FlaskConical, Package, Wrench, CalendarClock, ChevronUp, ChevronDown, GripVertical, Split, MoreHorizontal, Flag, Pin, BarChart3 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { ingenieriaService, type IngProyecto, type IngTarea, type TareaInput, type IngPlan, type IngTareaPlan, type IngArista, type IngCarga, type IngTareaCelda, type InstalacionDetalle } from '@/services/ingenieria'
 import MapaEtapas from '@/components/modules/ingenieria/MapaEtapas'
 import CronogramaCliente, { ganttDesdePlan } from '@/components/schedule/CronogramaCliente'
 import CambiarIngeniero from '@/components/modules/ingenieria/CambiarIngeniero'
+import CronogramaPM from '@/components/schedule/CronogramaPM'
+
+// Rediseño Apple-native del cronograma PM (handoff design_handoff_cronograma_pm).
+// Flag para volver a la vista anterior al instante si hace falta.
+const USA_CRONO_NUEVO = true
 
 // ─────────────────────────────────────────────────────────────────────────────
 // Plan de Ingeniería — réplica de la estructura del Master.Sched (Smartsheet):
@@ -31,11 +36,27 @@ const cmpOrden = (a: IngTareaPlan, b: IngTareaPlan) => {
   return ka < kb ? -1 : ka > kb ? 1 : a.id - b.id
 }
 
-export default function IngenieriaPlan({ embedded, initialProyecto, initialMode }: { embedded?: boolean; initialProyecto?: string; initialMode?: 'disponibilidad' | 'proyecto' | 'carga' | 'etapas' }) {
+// Tokens Apple compartidos por las vistas Disponibilidad / Carga (mismo look que el
+// Cronograma PM y el Lookahead). Se inyectan con <style> y se aplican vía .lk-root/.lk-card.
+const ACC = '#0a6cdf'
+const SCHED_CSS = `
+.lk-root{font-family:-apple-system,BlinkMacSystemFont,'SF Pro Text','Helvetica Neue',Helvetica,Arial,sans-serif;letter-spacing:-0.01em;color:#1d1d1f;font-variant-numeric:tabular-nums;}
+.lk-card{background:#fff;border-radius:16px;box-shadow:0 0 0 .5px rgba(0,0,0,.06),0 1px 3px rgba(0,0,0,.05);overflow:hidden;}
+.lk-modalcard{background:#fff;border-radius:16px;box-shadow:0 20px 50px rgba(0,0,0,.25);}
+`
+// Paleta de celdas (semáforo de congestión) en tonos Apple
+const cellApple = (n: number, uno = 1, dos = 2): { bg: string; txt: string } => {
+  if (n <= 0) return { bg: 'transparent', txt: '' }
+  if (n <= uno) return { bg: '#d6efe1', txt: '#1a7f4b' }
+  if (n <= dos) return { bg: '#fdf0dc', txt: '#a65f00' }
+  return { bg: '#fde4e4', txt: '#c4262c' }
+}
+
+export default function IngenieriaPlan({ embedded, initialProyecto, initialMode }: { embedded?: boolean; initialProyecto?: string; initialMode?: 'disponibilidad' | 'proyecto' | 'carga' | 'indicadores' | 'etapas' }) {
   const [resumen, setResumen] = useState<{ tareas: number; proyectos: number; ingenieros: number } | null>(null)
   const [proyectos, setProyectos] = useState<IngProyecto[]>([])
   const [all, setAll] = useState<IngTarea[]>([])
-  const [mode, setMode] = useState<'disponibilidad' | 'proyecto' | 'carga' | 'etapas'>(initialMode ?? 'disponibilidad')
+  const [mode, setMode] = useState<'disponibilidad' | 'proyecto' | 'carga' | 'indicadores' | 'etapas'>(initialMode ?? 'disponibilidad')
   const [selProj, setSelProj] = useState<string>(initialProyecto ?? '')
   const [selEng, setSelEng] = useState<string>('')
   const [loading, setLoading] = useState(true)
@@ -74,14 +95,27 @@ export default function IngenieriaPlan({ embedded, initialProyecto, initialMode 
   if (loading) return <div className="py-20 text-center text-stone-400">Cargando plan de Ingeniería…</div>
 
   return (
-    <div className={`max-w-[1180px] mx-auto px-2 space-y-5 ${embedded ? '' : 'py-6'}`}>
-      {/* Header */}
+    <div className={`w-full px-1 space-y-4 ${embedded ? '' : 'py-6'}`}>
+      {/* Header: título solo fuera del Scheduler (embebido = ya tiene el título del Scheduler arriba) */}
+      {!embedded && (
+        <div className="flex items-center gap-3">
+          <div className="w-11 h-11 rounded-2xl bg-forest-50 flex items-center justify-center"><Gauge className="text-forest-600" size={22} /></div>
+          <div>
+            <h1 className="text-xl font-bold text-stone-900">Plan de Ingeniería</h1>
+            <p className="text-sm text-stone-500">La estructura del Master.Sched: cada proyecto agrupa sus tareas, con su responsable.</p>
+          </div>
+        </div>
+      )}
+
+      {/* Toggle de vista + stats en UNA sola línea (vistas a la izquierda, totales a la derecha) */}
       <div className="flex items-center gap-3 flex-wrap">
-        {!embedded && <div className="w-11 h-11 rounded-2xl bg-forest-50 flex items-center justify-center"><Gauge className="text-forest-600" size={22} /></div>}
-        {!embedded && <div>
-          <h1 className="text-xl font-bold text-stone-900">Plan de Ingeniería</h1>
-          <p className="text-sm text-stone-500">La estructura del Master.Sched: cada proyecto agrupa sus tareas, con su responsable.</p>
-        </div>}
+      <div className="inline-flex rounded-xl border border-stone-200 bg-white p-1 text-sm">
+        <button onClick={() => setMode('disponibilidad')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'disponibilidad' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Activity size={15} /> Disponibilidad</button>
+        <button onClick={() => setMode('proyecto')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'proyecto' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><FolderKanban size={15} /> Por proyecto</button>
+        <button onClick={() => setMode('carga')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'carga' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Gauge size={15} /> Carga por ingeniero</button>
+        <button onClick={() => setMode('indicadores')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'indicadores' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><BarChart3 size={15} /> Indicadores</button>
+        <button onClick={() => setMode('etapas')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'etapas' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Layers size={15} /> Lookahead</button>
+      </div>
         <div className="ml-auto flex gap-5 text-center">
           <Stat icon={<Layers size={15} />} n={resumen?.proyectos ?? 0} l="proyectos" />
           <Stat icon={<ClipboardList size={15} />} n={resumen?.tareas ?? 0} l="tareas" />
@@ -89,18 +123,14 @@ export default function IngenieriaPlan({ embedded, initialProyecto, initialMode 
         </div>
       </div>
 
-      {/* Toggle de vista */}
-      <div className="inline-flex rounded-xl border border-stone-200 bg-white p-1 text-sm">
-        <button onClick={() => setMode('disponibilidad')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'disponibilidad' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Activity size={15} /> Disponibilidad</button>
-        <button onClick={() => setMode('proyecto')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'proyecto' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><FolderKanban size={15} /> Por proyecto</button>
-        <button onClick={() => setMode('carga')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'carga' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Gauge size={15} /> Carga por ingeniero</button>
-        <button onClick={() => setMode('etapas')} className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 font-semibold ${mode === 'etapas' ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}><Layers size={15} /> Portafolio</button>
-      </div>
-
       {mode === 'disponibilidad'
         ? <VistaDisponibilidad carga={carga} />
         : mode === 'proyecto'
-          ? <VistaProyecto proyectos={proyectos} all={all} plan={plan} planLoading={planLoading} sel={selProj} setSel={setSelProj} onEdit={setEdit} onRefresh={loadPlan} />
+          ? (USA_CRONO_NUEVO
+              ? <CronogramaPM proyectos={proyectos} all={all} plan={plan} planLoading={planLoading} sel={selProj} setSel={setSelProj} onEdit={setEdit} onRefresh={loadPlan} />
+              : <VistaProyecto proyectos={proyectos} all={all} plan={plan} planLoading={planLoading} sel={selProj} setSel={setSelProj} onEdit={setEdit} onRefresh={loadPlan} />)
+          : mode === 'indicadores'
+            ? <VistaIndicadores all={all} proyectos={proyectos} onOpenProyecto={(ext) => { setSelProj(ext); setMode('proyecto') }} />
           : mode === 'etapas'
             ? <MapaEtapas />
             : <VistaCarga all={all} proyectos={proyectos} selEng={selEng} setSelEng={setSelEng} onEdit={setEdit} />}
@@ -149,21 +179,17 @@ export function VistaDisponibilidad({ carga, foco, ruta }: { carga: IngCarga | n
   if (!carga) return <div className="py-20 text-center text-stone-400"><Loader2 className="animate-spin inline" size={22} /></div>
   if (!g) return <div className="py-16 text-center text-stone-400">Sin datos de carga de ingeniería.</div>
   // color por CANTIDAD de tareas: libre / 1 verde / 2 ámbar / 3+ rojo (sobrecarga)
-  const cell = (n: number): { bg: string; txt: string } => {
-    if (n <= 0) return { bg: '#f5f5f4', txt: '' }
-    if (n === 1) return { bg: '#bbf7d0', txt: '#166534' }
-    if (n === 2) return { bg: '#fde68a', txt: '#92400e' }
-    return { bg: '#fecaca', txt: '#991b1b' }
-  }
-  const libCls = (l: number) => l <= 0 ? 'bg-rose-200 text-rose-900' : l === 1 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-800'
+  const cell = (n: number) => cellApple(n, 1, 2)
+  const libCls = (l: number) => l <= 0 ? 'bg-rose-100 text-rose-700' : l === 1 ? 'bg-amber-100 text-amber-800' : 'bg-emerald-100 text-emerald-700'
   const fmtW = (w: string) => `${d(w).getDate()} ${MES[d(w).getMonth()]}`
   const GUT = 176
 
   return (
-    <div className="space-y-4">
-      <div className="rounded-2xl border border-stone-200 bg-white overflow-hidden">
+    <div className="lk-root space-y-4">
+      <style>{SCHED_CSS}</style>
+      <div className="lk-card">
         <div className="flex items-center gap-2 px-4 py-3 border-b border-stone-100">
-          <Activity size={17} className="text-forest-600" />
+          <Activity size={17} style={{ color: ACC }} />
           <h2 className="font-bold text-stone-800">{foco && !verTodos ? `Carga de ${foco} · el ingeniero propuesto` : 'Carga por ingeniero · tareas cada semana'}</h2>
           <span className="ml-auto text-xs text-stone-400">cuántas tareas tiene encimadas · click en una celda para verlas</span>
         </div>
@@ -172,7 +198,7 @@ export function VistaDisponibilidad({ carga, foco, ruta }: { carga: IngCarga | n
           <div className="flex items-stretch border-b border-stone-100 bg-stone-50/60">
             <div className="shrink-0 px-3 py-1.5 text-[10px] uppercase tracking-wide text-stone-400 font-semibold" style={{ width: GUT }}>Ingeniero</div>
             <div className="relative flex-1 h-7">
-              {g.months.map((m, i) => <div key={i} className="absolute top-0 bottom-0 border-l border-stone-200 flex items-center pl-1.5 text-[10.5px] font-semibold text-forest-700" style={{ left: `${m.startPct}%` }}>{m.label}</div>)}
+              {g.months.map((m, i) => <div key={i} className="absolute top-0 bottom-0 border-l border-stone-200 flex items-center pl-1.5 text-[10.5px] font-semibold" style={{ left: `${m.startPct}%`, color: ACC }}>{m.label}</div>)}
               {g.hoyPct !== null && <div className="absolute top-0 bottom-0 border-l-2 border-rose-400 z-10" style={{ left: `${g.hoyPct}%` }}><span className="absolute top-0 left-1 text-[9px] font-bold text-rose-500">hoy</span></div>}
             </div>
           </div>
@@ -192,28 +218,28 @@ export function VistaDisponibilidad({ carga, foco, ruta }: { carga: IngCarga | n
           {/* una fila por ingeniero — heatmap de cantidad de tareas */}
           {(mostrarTodos ? g.ingenieros : g.ingenieros.filter((e) => e.nombre === foco)).map((e) => { const picoN = Math.max(0, ...e.n_tareas); const esFoco = e.nombre === foco; return (
             <Fragment key={e.nombre}>
-            <div className={`flex items-center border-b border-stone-50 ${esFoco ? 'bg-forest-50/60 ring-1 ring-inset ring-forest-200' : 'hover:bg-stone-50/40'}`}>
+            <div className={`flex items-center border-b border-stone-50 ${esFoco ? 'ring-1 ring-inset' : 'hover:bg-stone-50/40'}`} style={esFoco ? { background: '#eef4fd', boxShadow: 'inset 0 0 0 1px rgba(10,108,223,.25)' } : undefined}>
               <div className="shrink-0 px-3 py-1.5 flex items-center gap-1.5" style={{ width: GUT }}>
-                <span className={`text-[12.5px] truncate flex-1 ${esFoco ? 'font-bold text-forest-800' : 'font-semibold text-stone-700'}`}>{e.nombre}</span>
-                {esFoco && <span className="text-[9px] font-bold uppercase tracking-wide text-forest-600 bg-forest-100 rounded-full px-1.5 py-0.5 shrink-0">propuesto</span>}
+                <span className="text-[12.5px] truncate flex-1 font-semibold" style={{ color: esFoco ? '#0a5cc2' : '#44403c', fontWeight: esFoco ? 700 : 600 }}>{e.nombre}</span>
+                {esFoco && <span className="text-[9px] font-bold uppercase tracking-wide rounded-full px-1.5 py-0.5 shrink-0" style={{ color: ACC, background: '#e8f0fc' }}>propuesto</span>}
                 <span className={`text-[11px] font-bold tabular-nums ${picoN > 2 ? 'text-rose-600' : 'text-stone-400'}`} title="pico: máximo de tareas en una semana">{picoN}</span>
               </div>
               <div className="flex-1 flex gap-px py-1">
                 {g.semanas.map((wk, i) => { const n = e.n_tareas[i] ?? 0; const pct = e.cargas[i] ?? 0; const c = cell(n); return (
                   <button key={i} onClick={() => n > 0 && abrirCelda(e.nombre, wk)} disabled={n <= 0}
                     title={`${e.nombre} · ${fmtW(wk)}: ${n} tarea${n === 1 ? '' : 's'} · ${Math.round(pct * 100)}% de asignación${n > 0 ? ' — click para ver' : ''}`}
-                    className={`flex-1 h-6 rounded-sm flex items-center justify-center text-[10px] font-bold transition-shadow ${n > 0 ? 'cursor-pointer hover:ring-2 hover:ring-forest-400' : 'cursor-default'}`}
-                    style={{ background: c.bg, color: c.txt }}>
+                    className={`flex-1 h-6 rounded-md flex items-center justify-center text-[10px] font-bold transition-shadow ${n > 0 ? 'cursor-pointer hover:ring-2' : 'cursor-default'}`}
+                    style={{ background: c.bg, color: c.txt, ['--tw-ring-color' as any]: 'rgba(10,108,223,.4)' }}>
                     {n > 0 ? n : ''}
                   </button>
                 ) })}
               </div>
             </div>
             {esFoco && ruta && ruta.some(Boolean) && (
-              <div className="flex items-stretch border-b border-stone-100 bg-forest-50/30">
-                <div className="shrink-0 px-3 py-1 text-[10px] font-semibold text-forest-700 flex items-center gap-1" style={{ width: GUT }}><span className="w-2 h-2 rounded-sm bg-forest-500 inline-block" /> ruta de este proyecto</div>
+              <div className="flex items-stretch border-b border-stone-100" style={{ background: '#eef4fd' }}>
+                <div className="shrink-0 px-3 py-1 text-[10px] font-semibold flex items-center gap-1" style={{ width: GUT, color: ACC }}><span className="w-2 h-2 rounded-sm inline-block" style={{ background: ACC }} /> ruta de este proyecto</div>
                 <div className="flex-1 flex gap-px py-1.5 items-center">
-                  {g.semanas.map((_, i) => <div key={i} title={ruta[i] ? 'este proyecto ocupa esta semana' : ''} className={`flex-1 h-2 rounded-sm ${ruta[i] ? 'bg-forest-500' : 'bg-transparent'}`} />)}
+                  {g.semanas.map((_, i) => <div key={i} title={ruta[i] ? 'este proyecto ocupa esta semana' : ''} className="flex-1 h-2 rounded-sm" style={{ background: ruta[i] ? ACC : 'transparent' }} />)}
                 </div>
               </div>
             )}
@@ -223,16 +249,16 @@ export function VistaDisponibilidad({ carga, foco, ruta }: { carga: IngCarga | n
         {foco && (
           <div className="px-4 py-2 border-t border-stone-100">
             <button onClick={() => setVerTodos((v) => !v)}
-              className="inline-flex items-center gap-1.5 text-xs font-semibold text-forest-700 hover:text-forest-900">
+              className="inline-flex items-center gap-1.5 text-xs font-semibold hover:opacity-80" style={{ color: ACC }}>
               {verTodos ? <><ChevronUp size={14} /> Ver solo el ingeniero propuesto</> : <><ChevronDown size={14} /> Ver la carga de todos los ingenieros ({g.total})</>}
             </button>
           </div>
         )}
         <div className="px-4 py-2 flex flex-wrap gap-x-4 gap-y-1 text-[11px] text-stone-500 items-center border-t border-stone-100">
-          <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded-sm inline-block" style={{ background: '#f5f5f4' }} /> libre</span>
-          <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded-sm inline-block" style={{ background: '#bbf7d0' }} /> 1 tarea</span>
-          <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded-sm inline-block" style={{ background: '#fde68a' }} /> 2 tareas</span>
-          <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded-sm inline-block" style={{ background: '#fecaca' }} /> 3+ sobrecarga</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded inline-block border border-stone-200" style={{ background: '#f0f0f2' }} /> libre</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded inline-block" style={{ background: '#d6efe1' }} /> 1 tarea</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded inline-block" style={{ background: '#fdf0dc' }} /> 2 tareas</span>
+          <span className="inline-flex items-center gap-1.5"><span className="w-3.5 h-3.5 rounded inline-block" style={{ background: '#fde4e4' }} /> 3+ sobrecarga</span>
           <span className="italic text-stone-400">El número es cuántas tareas tiene encimadas esa semana. A la izquierda, el pico. Click en una celda para ver cuáles.</span>
         </div>
       </div>
@@ -240,9 +266,10 @@ export function VistaDisponibilidad({ carga, foco, ruta }: { carga: IngCarga | n
       {/* Modal: detalle de tareas de una celda */}
       {sel && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/30 p-4" onClick={() => setSel(null)}>
-          <div className="bg-white rounded-2xl border border-stone-200 shadow-xl max-w-lg w-full max-h-[80vh] overflow-hidden flex flex-col" onClick={(ev) => ev.stopPropagation()}>
+          <div className="lk-root lk-modalcard max-w-lg w-full max-h-[80vh] overflow-hidden flex flex-col" onClick={(ev) => ev.stopPropagation()}>
+            <style>{SCHED_CSS}</style>
             <div className="flex items-center gap-2 px-4 py-3 border-b border-stone-100">
-              <Activity size={16} className="text-forest-600" />
+              <Activity size={16} style={{ color: ACC }} />
               <div>
                 <div className="font-bold text-stone-800 text-sm">{sel.ing}</div>
                 <div className="text-xs text-stone-400">semana del {fmtW(sel.sem)}{detail ? ` · ${detail.length} tarea${detail.length === 1 ? '' : 's'}` : ''}</div>
@@ -272,6 +299,112 @@ export function VistaDisponibilidad({ carga, foco, ruta }: { carga: IngCarga | n
 }
 
 // ── Vista PRINCIPAL: Gantt del proyecto con holgura/riesgo (CPM sobre fecha fija) ──
+// ── Grilla tipo MS Project (columnas: #, Tarea, Resp, %, Días, Predecesoras, Inicio, Fin, Estado) ──
+const EST_GRILLA: Record<string, { t: string; c: string }> = {
+  pendiente: { t: 'Pendiente', c: 'bg-stone-100 text-stone-600' },
+  en_curso: { t: 'En curso', c: 'bg-sky-100 text-sky-700' },
+  hecha: { t: 'Completado', c: 'bg-emerald-100 text-emerald-700' },
+  na: { t: 'N/A', c: 'bg-stone-100 text-stone-400' },
+}
+
+// Celda editable de Predecesoras: escribir "5FF+2d,3SS" (atajo estilo MS Project).
+// Al confirmar (Enter/salir) llama al endpoint; si hay error de texto, revierte y avisa.
+function PredCell({ t, onRefresh }: { t: IngTareaPlan; onRefresh: () => void }) {
+  const [val, setVal] = useState(t.predecesores_txt)
+  const [busy, setBusy] = useState(false)
+  useEffect(() => { setVal(t.predecesores_txt) }, [t.predecesores_txt])
+  const commit = async () => {
+    if (val.trim() === (t.predecesores_txt ?? '')) return
+    setBusy(true)
+    try {
+      const r = await ingenieriaService.setPredecesores(t.id, val.trim())
+      const n = r.data?.diffs?.length ?? 0
+      toast.success(n ? `Guardado · ${n} tarea${n === 1 ? '' : 's'} recalculada${n === 1 ? '' : 's'}` : 'Guardado')
+      await onRefresh()
+    } catch (e: any) {
+      const errs = e?.response?.data?.errores as { mensaje: string }[] | undefined
+      toast.error(errs?.[0]?.mensaje || e?.response?.data?.message || 'No se pudo guardar')
+      setVal(t.predecesores_txt)
+    } finally { setBusy(false) }
+  }
+  return (
+    <input value={val} disabled={busy} placeholder="—"
+      onClick={(e) => e.stopPropagation()}
+      onChange={(e) => setVal(e.target.value)}
+      onKeyDown={(e) => { if (e.key === 'Enter' || e.key === 'Escape') { if (e.key === 'Escape') setVal(t.predecesores_txt); (e.target as HTMLInputElement).blur() } }}
+      onBlur={commit}
+      title='Escribí "5FF+2d,3SS": número de fila + tipo (FS/SS/FF/SF) + desfase'
+      className="w-full bg-transparent border border-transparent hover:border-stone-200 focus:border-forest-400 rounded px-1 py-0.5 text-[12px] font-mono tabular-nums outline-none disabled:opacity-50" />
+  )
+}
+
+// Editores de celda INLINE para la grilla integrada (edita y guarda sin modal).
+const stopEv = (e: any) => e.stopPropagation()
+const CELL_CLS = 'w-full bg-transparent border border-transparent hover:border-stone-300 focus:border-forest-400 rounded px-1 py-0.5 text-[12px] outline-none disabled:opacity-50'
+async function commitTarea(id: number, payload: Record<string, unknown>, onRefresh: () => void) {
+  try { await ingenieriaService.actualizarTarea(id, payload); await onRefresh() }
+  catch (e: any) { toast.error(e?.response?.data?.message || 'No se pudo guardar') }
+}
+function InlineText({ t, onRefresh }: { t: IngTareaPlan; onRefresh: () => void }) {
+  const [v, setV] = useState(t.nombre); const [busy, setBusy] = useState(false)
+  useEffect(() => setV(t.nombre), [t.nombre])
+  const commit = async () => { const n = v.trim(); if (!n || n === t.nombre) { setV(t.nombre); return } setBusy(true); await commitTarea(t.id, { nombre: n }, onRefresh); setBusy(false) }
+  return <input value={v} disabled={busy} onClick={stopEv} onChange={(e) => setV(e.target.value)}
+    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') { setV(t.nombre); (e.target as HTMLInputElement).blur() } }}
+    onBlur={commit} className={CELL_CLS + ' text-stone-800 font-medium truncate'} />
+}
+function InlineNum({ t, field, value, pct, onRefresh }: { t: IngTareaPlan; field: 'allocation_pct' | 'dur_dias'; value: number; pct?: boolean; onRefresh: () => void }) {
+  const show = () => String(pct ? Math.round(value * 100) : value)
+  const [v, setV] = useState(show()); const [busy, setBusy] = useState(false)
+  useEffect(() => setV(show()), [value])   // eslint-disable-line react-hooks/exhaustive-deps
+  const commit = async () => {
+    const num = Number(v); if (!Number.isFinite(num)) { setV(show()); return }
+    const val = pct ? num / 100 : num; if (val === value) return
+    setBusy(true); await commitTarea(t.id, { [field]: val }, onRefresh); setBusy(false)
+  }
+  return <input type="number" value={v} disabled={busy} onClick={stopEv} onChange={(e) => setV(e.target.value)}
+    onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur() }}
+    onBlur={commit} className={CELL_CLS + ' text-right tabular-nums text-stone-700'} />
+}
+// Celda de fecha: muestra la fecha calculada; al clickear, un selector para FIJARLA
+// (restricción MSP vía no_antes_de). Vaciar = liberar. El pin marca que está fijada.
+function InlineFecha({ t, campo, value, pinned, onRefresh }: { t: IngTareaPlan; campo: 'inicio' | 'fin'; value: string | null; pinned?: boolean; onRefresh: () => void }) {
+  const [editing, setEditing] = useState(false); const [busy, setBusy] = useState(false)
+  const commit = async (fecha: string | null) => {
+    setEditing(false); setBusy(true)
+    try { await ingenieriaService.fijarFecha(t.id, campo, fecha); await onRefresh() }
+    catch (e: any) { toast.error(e?.response?.data?.message || 'No se pudo fijar la fecha') }
+    finally { setBusy(false) }
+  }
+  if (editing) return (
+    <input type="date" autoFocus defaultValue={value ?? ''} onClick={stopEv}
+      onBlur={(e) => commit(e.target.value || null)}
+      onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); if (e.key === 'Escape') setEditing(false) }}
+      className="w-full text-[11px] tabular-nums border border-forest-400 rounded px-0.5 outline-none" />
+  )
+  return (
+    <button type="button" disabled={busy} onClick={(e) => { e.stopPropagation(); setEditing(true) }}
+      title={`Click para fijar: la tarea no ${campo === 'inicio' ? 'empieza' : 'termina'} antes de esa fecha (restricción). Vaciar = libre.`}
+      className="flex items-center gap-0.5 w-full text-left text-[11px] text-stone-500 tabular-nums hover:text-forest-700 disabled:opacity-50 truncate">
+      {pinned && <Pin size={9} className="text-amber-500 shrink-0" />}{fmtD(value)}
+    </button>
+  )
+}
+function InlineResp({ t, options, color, onRefresh }: { t: IngTareaPlan; options: string[]; color?: string; onRefresh: () => void }) {
+  const [busy, setBusy] = useState(false)
+  return (
+    <div className="flex items-center gap-1 min-w-0">
+      <span className="w-2 h-2 rounded-full shrink-0" style={{ background: t.asignado_nombre ? color : '#d6d3d1' }} />
+      <select value={t.asignado_nombre ?? ''} disabled={busy} onClick={stopEv}
+        onChange={async (e) => { setBusy(true); await commitTarea(t.id, { asignado_nombre: e.target.value || null }, onRefresh); setBusy(false) }}
+        className={CELL_CLS + ' text-stone-700'}>
+        <option value="">— sin asignar —</option>
+        {options.map((o) => <option key={o} value={o}>{o}</option>)}
+      </select>
+    </div>
+  )
+}
+
 function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit, onRefresh }: { proyectos: IngProyecto[]; all: IngTarea[]; plan: IngPlan | null; planLoading: boolean; sel: string; setSel: (s: string) => void; onEdit: (t: IngTarea | 'new') => void; onRefresh: () => void }) {
   const loadingPlan = planLoading
   const [depBusy, setDepBusy] = useState(false)
@@ -308,6 +441,17 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
   const [dropIdx, setDropIdx] = useState<number | null>(null)   // índice de inserción en taskOrder (0..N)
   const [dndBusy, setDndBusy] = useState(false)
   const [cronoOpen, setCronoOpen] = useState(false)
+  const [zoom, setZoom] = useState<'dia' | 'semana' | 'mes'>('mes')   // escala del Gantt
+  const [baseBusy, setBaseBusy] = useState(false)
+  // Congela la línea base del proyecto (histórico). Después aparece como barra gris en el Gantt
+  // y alimenta la Variación. Se puede re-guardar cuando el scheduler quiera.
+  async function guardarLineaBase() {
+    if (!sel) return
+    setBaseBusy(true)
+    try { const r = await ingenieriaService.guardarBaseline(sel); toast.success(`Línea base guardada (${r.data.n} tareas)`); await onRefresh() }
+    catch (e: any) { toast.error(e?.response?.data?.message || 'No se pudo guardar la línea base') }
+    finally { setBaseBusy(false) }
+  }
 
   // Soltar = reordenar la FILA (visual), SIN tocar fechas ni dependencias. Después
   // se abre el modal de la tarea para que, si se quiere, se la secuencie de verdad
@@ -337,7 +481,11 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
   const valida = useMemo(() => { const con = tareas.filter((t) => t.early_finish && t.fecha_fin); return { match: con.filter((t) => t.early_finish === t.fecha_fin).length, total: con.length } }, [tareas])
 
   // ── Geometría del Gantt (usa las fechas tempranas del CPM + la entrega fija) ──
-  const GUT = 320, ROW_H = 40, PH_H = 26, BAR_H = 22
+  // GUT = ancho de la TABLA de columnas (izquierda). GRID = sus columnas (estilo MS Project):
+  // [arrastre][#][Tarea][Resp][%][Días][Predec][Inicio][Fin][Estado/avanzado]
+  const GUT = 760, ROW_H = 40, PH_H = 26, BAR_H = 22
+  const GRID = '16px 26px minmax(130px,1fr) 104px 42px 44px 116px 62px 62px 96px'
+  const todosIng = useMemo(() => [...new Set(all.map((t) => t.asignado_nombre).filter(Boolean) as string[])].sort((a, b) => a.localeCompare(b)), [all])
   const g = useMemo(() => {
     // fases en orden, tareas por fecha temprana
     const fasesMap = new Map<string, typeof tareas>()
@@ -360,7 +508,7 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
     for (const t of tareas) { if (t.early_start) fechas.push(t.early_start); if (t.late_finish) fechas.push(t.late_finish); if (t.fecha_inicio) fechas.push(t.fecha_inicio); if (t.fecha_fin) fechas.push(t.fecha_fin) }
     if (plan?.fecha_inicio) fechas.push(plan.fecha_inicio)
     if (plan?.fecha_entrega) fechas.push(plan.fecha_entrega)
-    if (!fechas.length) return { fases, rows, totalH, months: [] as any[], pct: () => 0, hoyPct: null as number | null, entregaPct: null as number | null }
+    if (!fechas.length) return { fases, rows, totalH, months: [] as any[], pct: () => 0, hoyPct: null as number | null, entregaPct: null as number | null, spanDays: 0, nWeeks: 0 }
     let min = d(fechas[0]), max = d(fechas[0])
     for (const f of fechas) { const dd = d(f); if (dd < min) min = dd; if (dd > max) max = dd }
     const week0 = mondayOf(min); const nWeeks = Math.max(1, Math.ceil((max.getTime() - week0.getTime()) / (7 * DAY)) + 2)
@@ -371,8 +519,12 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
     const today = new Date(); today.setHours(0, 0, 0, 0)
     const hoyPct = today >= week0 && today <= max ? pct(today.toISOString().slice(0, 10)) : null
     const entregaPct = plan?.fecha_entrega ? pct(plan.fecha_entrega) : null
-    return { fases, rows, totalH, months, pct, hoyPct, entregaPct, yOf }
+    return { fases, rows, totalH, months, pct, hoyPct, entregaPct, yOf, spanDays: nWeeks * 7, nWeeks }
   }, [tareas, plan])
+
+  // Zoom: px por día según la escala. Día = barras anchas (mucho scroll); Mes = compacto.
+  const PX_DIA = ({ dia: 26, semana: 9, mes: 3.4 } as const)[zoom]
+  const timelineW = Math.max(440, Math.round(g.spanDays * PX_DIA))
 
   // barra mínima (para hitos de 0 días): medio % de una semana
   const minW = 0.7
@@ -397,7 +549,9 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
         <span className="text-xs text-stone-400 inline-flex items-center gap-1"><Users size={13} /> {ingenieros.length ? ingenieros.join(', ') : 'sin responsables'}</span>
         {/* Cambiar ingeniero en cualquier etapa (reasigna todo + recalcula vs la entrega fija). */}
         <CambiarIngeniero proyectoExt={sel} propuesto={propuesto} onDone={onRefresh} label="Cambiar ingeniero" />
-        <button onClick={() => setCronoOpen(true)} className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-forest-200 text-forest-700 hover:bg-forest-50 text-sm font-semibold px-3 py-1.5"><CalendarClock size={15} /> Cronograma cliente</button>
+        <button onClick={guardarLineaBase} disabled={baseBusy || !plan} title="Congela una foto del plan (inicio/fin de cada tarea). Aparece como barra gris en el Gantt y alimenta la Variación."
+          className="ml-auto inline-flex items-center gap-1.5 rounded-lg border border-stone-300 text-stone-600 hover:bg-stone-50 disabled:opacity-50 text-sm font-semibold px-3 py-1.5"><Flag size={15} /> {baseBusy ? 'Guardando…' : 'Guardar línea base'}</button>
+        <button onClick={() => setCronoOpen(true)} className="inline-flex items-center gap-1.5 rounded-lg border border-forest-200 text-forest-700 hover:bg-forest-50 text-sm font-semibold px-3 py-1.5"><CalendarClock size={15} /> Cronograma cliente</button>
         <button onClick={() => onEdit('new')} className="inline-flex items-center gap-1.5 rounded-lg bg-forest-600 hover:bg-forest-700 text-white text-sm font-semibold px-3 py-1.5"><Plus size={15} /> Nueva tarea</button>
       </div>
 
@@ -526,13 +680,27 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
         )
       })()}
 
+      {/* Zoom de la escala del Gantt */}
+      <div className="flex items-center gap-2">
+        <span className="text-[11px] text-stone-400 font-semibold uppercase tracking-wide">Escala</span>
+        <div className="inline-flex rounded-lg border border-stone-200 bg-white p-0.5 text-xs">
+          {([['dia', 'Día'], ['semana', 'Semana'], ['mes', 'Mes']] as const).map(([k, lbl]) => (
+            <button key={k} onClick={() => setZoom(k)} className={`rounded-md px-2.5 py-1 font-semibold ${zoom === k ? 'bg-forest-600 text-white' : 'text-stone-500 hover:text-stone-800'}`}>{lbl}</button>
+          ))}
+        </div>
+      </div>
+
       <div className="rounded-2xl border border-stone-200 bg-white overflow-hidden">
         {loadingPlan && !plan ? <div className="py-16 text-center text-stone-400"><Loader2 className="animate-spin inline" size={22} /></div> : (
-        <div className="overflow-x-auto"><div className="min-w-[960px]">
+        <div className="overflow-x-auto"><div style={{ width: GUT + timelineW }}>
           {/* header: gutter + meses + marca de entrega */}
           <div className="flex items-stretch border-b border-stone-100 bg-stone-50/60">
-            <div className="shrink-0 px-4 py-2 text-[10.5px] uppercase tracking-wide text-stone-400 font-semibold" style={{ width: GUT }}>Tarea · responsable · holgura</div>
-            <div className="relative flex-1 h-7">
+            <div className="shrink-0 grid items-center py-2 text-[10px] uppercase tracking-wide text-stone-400 font-semibold" style={{ width: GUT, gridTemplateColumns: GRID }}>
+              <span /><span className="text-right pr-1">#</span><span className="px-1">Tarea</span>
+              <span className="px-1">Resp.</span><span className="px-1 text-right">%</span><span className="px-1 text-right">Días</span>
+              <span className="px-1">Predec.</span><span className="px-1">Inicio</span><span className="px-1">Fin</span><span className="px-1">Estado</span>
+            </div>
+            <div className="relative h-7 shrink-0" style={{ width: timelineW }}>
               {g.months.map((m, i) => <div key={i} className="absolute top-0 bottom-0 border-l border-stone-200 flex items-center pl-1.5 text-[10.5px] font-semibold text-forest-700" style={{ left: `${m.startPct}%` }}>{m.label}</div>)}
               {g.hoyPct !== null && <div className="absolute top-0 bottom-0 border-l-2 border-rose-400 z-10" style={{ left: `${g.hoyPct}%` }}><span className="absolute -top-0 left-1 text-[9px] font-bold text-rose-500">hoy</span></div>}
               {g.entregaPct !== null && <div className="absolute top-0 bottom-0 z-10" style={{ left: `${g.entregaPct}%`, borderLeft: '2px dashed #059669' }}><span className="absolute top-0 -left-8 text-[9px] font-bold text-emerald-700">entrega</span></div>}
@@ -546,6 +714,7 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
               {g.rows.map((r: any, i: number) => r.type === 'phase'
                 ? <div key={i} className="bg-forest-50/40 px-4 text-[11px] font-bold text-forest-700 uppercase tracking-wide flex items-center" style={{ height: PH_H }}>{r.label} <span className="text-forest-400 font-normal normal-case ml-1">· {r.count}</span></div>
                 : (() => { const t = r.tarea as IngTareaPlan; const holg = t.holgura_dias
+                    const est = EST_GRILLA[t.estado] ?? { t: t.estado, c: 'bg-stone-100 text-stone-500' }
                     const vi = taskOrder.findIndex((x) => x.id === t.id); const arrastrable = t.estado !== 'hecha' && t.estado !== 'na'
                     return (
                       <div key={i}
@@ -554,35 +723,41 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
                         onDragEnd={() => { setDragId(null); setDropIdx(null) }}
                         onDragOver={(e) => { if (dragId == null || dragId === t.id) return; e.preventDefault(); const rc = e.currentTarget.getBoundingClientRect(); setDropIdx(e.clientY > rc.top + rc.height / 2 ? vi + 1 : vi) }}
                         onDrop={(e) => { e.preventDefault(); if (dropIdx != null) soltarEn(dropIdx) }}
-                        onClick={() => onEdit(t)}
-                        className={`group px-4 border-b border-stone-50 border-r border-stone-100 hover:bg-forest-50/30 cursor-pointer flex flex-col justify-center ${dragId === t.id ? 'opacity-40' : ''} ${dropIdx === vi ? 'shadow-[inset_0_2px_0_0_#16a34a]' : ''} ${dropIdx === vi + 1 ? 'shadow-[inset_0_-2px_0_0_#16a34a]' : ''}`}
-                        style={{ height: ROW_H }}>
-                        <div className="flex items-center gap-1.5">
-                          {arrastrable && <span title="Arrastrá para reordenar" className="shrink-0 -ml-2 cursor-grab"><GripVertical size={12} className="text-stone-300 group-hover:text-stone-500" /></span>}
-                          {difExcel(t) && <span className="shrink-0 flex" title={`No coincide con el Excel\nExcel: ${fmtD(t.fecha_fin)} · app: ${fmtD(t.early_finish)}\n(revisá dependencias)`}><AlertTriangle size={12} className="text-amber-500" /></span>}
-                          {t.reprogramacion_pedida && <span className="shrink-0 flex" title="El ingeniero dejó un aviso"><CalendarClock size={12} className="text-amber-600" /></span>}
-                          <div className="text-[12.5px] text-stone-800 truncate flex-1">{t.nombre}</div>
-                          {t.decision && <span className={`shrink-0 rounded px-1 text-[9px] font-bold ${t.decision === 'aprobado' ? 'bg-emerald-100 text-emerald-700' : t.decision === 'rechazado' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`} title={`Cliente: ${t.decision}`}>{t.decision === 'aprobado' ? 'APROB' : t.decision === 'rechazado' ? 'RECH' : 'COMENT'}</span>}
-                          {t.tipo_clave === 'long_leads' && (plan?.compras?.fecha_primera_oc
-                            ? <span className="shrink-0 rounded px-1 text-[9px] font-bold bg-emerald-100 text-emerald-700" title={`Long leads ordenados (1ª OC en Compras) el ${fmtD(plan.compras.fecha_primera_oc)}`}>ORDENADO</span>
-                            : <span className="shrink-0 rounded px-1 text-[9px] font-bold bg-stone-100 text-stone-500" title="Compras aún no emitió ninguna OC">sin OC</span>)}
-                          {t.tipo_clave === 'samples' && (plan?.muestras?.hay
-                            ? <span className={`shrink-0 rounded px-1 text-[9px] font-bold ${plan.muestras.todas_aprobadas ? 'bg-emerald-100 text-emerald-700' : plan.muestras.rechazadas > 0 ? 'bg-rose-100 text-rose-700' : 'bg-sky-100 text-sky-700'}`} title={`Muestras: ${plan.muestras.aprobadas}/${plan.muestras.total} aprobadas (módulo de Muestras)`}>{plan.muestras.aprobadas}/{plan.muestras.total}</span>
-                            : <span className="shrink-0 rounded px-1 text-[9px] font-bold bg-stone-100 text-stone-500" title="Sin muestras solicitadas en el módulo">sin muestras</span>)}
-                          {t.tipo_clave === 'material_proc' && (plan?.compras?.hay
-                            ? <span className={`shrink-0 rounded px-1 text-[9px] font-bold ${(plan.compras.recibidos + plan.compras.en_stock) >= plan.compras.n_materiales ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'}`} title={`Compras: ${plan.compras.recibidos}/${plan.compras.n_materiales} recibidos · ${plan.compras.en_oc} en OC`}>{Math.round(plan.compras.pct_disponible * 100)}%</span>
-                            : <span className="shrink-0 rounded px-1 text-[9px] font-bold bg-stone-100 text-stone-500" title="Sin MTO importado en Compras">sin MTO</span>)}
-                          {holg !== null && (
-                            <span className={`text-[10px] font-bold rounded px-1 py-0.5 tabular-nums shrink-0 ${t.critico ? 'bg-forest-100 text-forest-700' : holg < 0 ? 'bg-rose-100 text-rose-700' : 'bg-stone-100 text-stone-500'}`}>
-                              {t.critico ? 'crítico' : (holg < 0 ? holg : '+' + holg) + 'd'}
-                            </span>
-                          )}
+                        className={`group grid items-center border-b border-stone-50 border-r border-stone-100 hover:bg-forest-50/30 ${dragId === t.id ? 'opacity-40' : ''} ${dropIdx === vi ? 'shadow-[inset_0_2px_0_0_#16a34a]' : ''} ${dropIdx === vi + 1 ? 'shadow-[inset_0_-2px_0_0_#16a34a]' : ''}`}
+                        style={{ height: ROW_H, gridTemplateColumns: GRID }}>
+                        {/* arrastre */}
+                        <span className="flex justify-center cursor-grab" title="Arrastrá para reordenar">{arrastrable && <GripVertical size={12} className="text-stone-300 group-hover:text-stone-500" />}</span>
+                        {/* # */}
+                        <span className="text-right pr-1 text-[10px] text-stone-400 tabular-nums">{t.fila}</span>
+                        {/* Tarea (editable) + avisos/badges compactos */}
+                        <div className="min-w-0 flex items-center gap-1 overflow-hidden">
+                          {difExcel(t) && <span className="shrink-0 flex" title={`No coincide con el Excel\nExcel: ${fmtD(t.fecha_fin)} · app: ${fmtD(t.early_finish)}`}><AlertTriangle size={11} className="text-amber-500" /></span>}
+                          {t.reprogramacion_pedida && <span className="shrink-0 flex" title="El ingeniero dejó un aviso"><CalendarClock size={11} className="text-amber-600" /></span>}
+                          <div className="min-w-0 flex-1"><InlineText t={t} onRefresh={onRefresh} /></div>
+                          {t.decision && <span className={`shrink-0 rounded px-1 text-[9px] font-bold ${t.decision === 'aprobado' ? 'bg-emerald-100 text-emerald-700' : t.decision === 'rechazado' ? 'bg-rose-100 text-rose-700' : 'bg-amber-100 text-amber-700'}`} title={`Cliente: ${t.decision}`}>{t.decision === 'aprobado' ? 'APROB' : t.decision === 'rechazado' ? 'RECH' : 'COM'}</span>}
+                          {t.tipo_clave === 'long_leads' && plan?.compras?.fecha_primera_oc && <span className="shrink-0 rounded px-1 text-[9px] font-bold bg-emerald-100 text-emerald-700" title={`Long leads ordenados ${fmtD(plan.compras.fecha_primera_oc)}`}>OC</span>}
+                          {t.tipo_clave === 'samples' && plan?.muestras?.hay && <span className={`shrink-0 rounded px-1 text-[9px] font-bold ${plan.muestras.todas_aprobadas ? 'bg-emerald-100 text-emerald-700' : plan.muestras.rechazadas > 0 ? 'bg-rose-100 text-rose-700' : 'bg-sky-100 text-sky-700'}`} title="Muestras aprobadas / total">{plan.muestras.aprobadas}/{plan.muestras.total}</span>}
+                          {t.tipo_clave === 'material_proc' && plan?.compras?.hay && <span className={`shrink-0 rounded px-1 text-[9px] font-bold ${(plan.compras.recibidos + plan.compras.en_stock) >= plan.compras.n_materiales ? 'bg-emerald-100 text-emerald-700' : 'bg-sky-100 text-sky-700'}`} title="Compras: recibidos / total">{Math.round(plan.compras.pct_disponible * 100)}%</span>}
+                          {holg !== null && <span className={`shrink-0 text-[9px] font-bold rounded px-1 tabular-nums ${t.critico ? 'bg-forest-100 text-forest-700' : holg < 0 ? 'bg-rose-100 text-rose-700' : 'bg-stone-100 text-stone-500'}`} title="Holgura">{t.critico ? 'crít' : (holg < 0 ? holg : '+' + holg) + 'd'}</span>}
                         </div>
-                        <div className="text-[10.5px] text-stone-400 truncate flex items-center gap-1">
-                          {t.asignado_nombre
-                            ? <><span className="w-2 h-2 rounded-full shrink-0" style={{ background: engColor.get(t.asignado_nombre) }} /><span className="font-semibold text-stone-600">{t.asignado_nombre}</span></>
-                            : <span className="text-stone-300">sin responsable</span>}
-                          <span>· <span className={t.allocation_pct > 1 ? 'text-rose-600 font-semibold' : ''}>{Math.round(t.allocation_pct * 100)}%</span> · {t.dur_dias}d</span>
+                        {/* Responsable */}
+                        <div className="min-w-0 px-0.5"><InlineResp t={t} options={todosIng} color={t.asignado_nombre ? engColor.get(t.asignado_nombre) : undefined} onRefresh={onRefresh} /></div>
+                        {/* % */}
+                        <div className="px-0.5"><InlineNum t={t} field="allocation_pct" value={t.allocation_pct} pct onRefresh={onRefresh} /></div>
+                        {/* Días */}
+                        <div className="px-0.5"><InlineNum t={t} field="dur_dias" value={t.dur_dias} onRefresh={onRefresh} /></div>
+                        {/* Predecesoras (texto estilo MS Project) */}
+                        <div className="px-0.5" title='Escribí "5FF+2d,3SS"'><PredCell t={t} onRefresh={onRefresh} /></div>
+                        {/* Inicio / Fin (click para FIJAR = restricción; variación en Fin) */}
+                        <div className="px-0.5 min-w-0"><InlineFecha t={t} campo="inicio" value={t.early_start || t.fecha_inicio} pinned={!!t.no_antes_de} onRefresh={onRefresh} /></div>
+                        <div className="px-0.5 flex items-center gap-1 min-w-0">
+                          <InlineFecha t={t} campo="fin" value={t.early_finish || t.fecha_fin} onRefresh={onRefresh} />
+                          {t.variance_dias != null && t.variance_dias !== 0 && <span className={`text-[9px] font-bold shrink-0 ${t.variance_dias > 0 ? 'text-rose-600' : 'text-emerald-600'}`} title="Variación vs línea base">{t.variance_dias > 0 ? '+' : ''}{t.variance_dias}d</span>}
+                        </div>
+                        {/* Estado + avanzado (modal) */}
+                        <div className="px-0.5 flex items-center gap-1">
+                          <span className={`shrink-0 rounded px-1 py-0.5 text-[9px] font-bold ${est.c}`}>{est.t}</span>
+                          <button onClick={(e) => { e.stopPropagation(); onEdit(t) }} title="Avanzado: sucesores, paralela a, comentario, borrar" className="ml-auto text-stone-300 hover:text-stone-700"><MoreHorizontal size={15} /></button>
                         </div>
                       </div>
                     ) })()
@@ -590,9 +765,10 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
             </div>
 
             {/* timeline: barras + slack + conectores (SVG) */}
-            <div className="relative flex-1" style={{ height: g.totalH }}>
-              {/* gridlines de meses + hoy + entrega */}
-              {g.months.map((m: any, i: number) => <div key={i} className="absolute top-0 bottom-0 border-l border-stone-50" style={{ left: `${m.startPct}%` }} />)}
+            <div className="relative shrink-0" style={{ height: g.totalH, width: timelineW }}>
+              {/* gridlines de semana (solo en zoom fino) + meses + hoy + entrega */}
+              {zoom !== 'mes' && g.nWeeks > 0 && Array.from({ length: g.nWeeks }, (_, i) => <div key={`w${i}`} className="absolute top-0 bottom-0 border-l border-stone-100/70" style={{ left: `${(i / g.nWeeks) * 100}%` }} />)}
+              {g.months.map((m: any, i: number) => <div key={i} className="absolute top-0 bottom-0 border-l border-stone-200" style={{ left: `${m.startPct}%` }} />)}
               {g.hoyPct !== null && <div className="absolute top-0 bottom-0 border-l-2 border-rose-200" style={{ left: `${g.hoyPct}%` }} />}
               {g.entregaPct !== null && <div className="absolute top-0 bottom-0 z-20" style={{ left: `${g.entregaPct}%`, borderLeft: '2px dashed #059669' }} />}
 
@@ -620,6 +796,12 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
                 const done = t.estado === 'hecha'
                 return (
                   <div key={i} className="absolute" style={{ top: r.y, height: ROW_H, left: 0, right: 0 }}>
+                    {/* línea base (inamovible) — barra fina gris bajo la barra de la tarea */}
+                    {t.baseline_inicio && t.baseline_fin && (() => {
+                      const bx = g.pct(t.baseline_inicio!); const bw = Math.max(g.pct(t.baseline_fin!) - bx, minW)
+                      return <div className="absolute rounded-sm" title={`Línea base: ${fmtD(t.baseline_inicio)} → ${fmtD(t.baseline_fin)}`}
+                        style={{ top: (ROW_H - BAR_H) / 2 + BAR_H - 1, height: 3, left: `${bx}%`, width: `calc(${bw}% - 1px)`, background: '#a8a29e' }} />
+                    })()}
                     {/* holgura sombreada tras la barra */}
                     {geo.slackW > 0.3 && (
                       <div className="absolute rounded-r-sm" title={`holgura ${t.holgura_dias}d`}
@@ -633,8 +815,14 @@ function VistaProyecto({ proyectos, all, plan, planLoading, sel, setSel, onEdit,
                         background: done ? '#d1fae5' : col + '26',
                         borderLeft: `3px solid ${done ? '#059669' : col}`,
                         boxShadow: t.critico ? 'inset 0 0 0 1.5px #3b4233' : undefined }}>
-                      {done && <Check size={11} className="text-emerald-700 shrink-0" />}
-                      {!geo.hito && <span className="text-[9.5px] font-semibold text-stone-600 whitespace-nowrap">{fmtD(t.early_start)}→{fmtD(t.early_finish)}</span>}
+                      {/* relleno de avance (se llena según el % completado) — tinte oscuro para que
+                          se vea sobre cualquier barra (gris o de color) */}
+                      {!geo.hito && t.avance_pct != null && t.avance_pct > 0 && (
+                        <div className="absolute inset-y-0 left-0 pointer-events-none" title={`avance ${Math.round(t.avance_pct * 100)}%`}
+                          style={{ width: `${Math.min(100, t.avance_pct * 100)}%`, background: done ? '#34d399' : 'rgba(41,37,36,0.30)', borderRight: done ? '2px solid #047857' : '2px solid rgba(41,37,36,0.6)' }} />
+                      )}
+                      {done && <Check size={11} className="text-emerald-700 shrink-0 relative" />}
+                      {!geo.hito && <span className="relative text-[9.5px] font-semibold text-stone-600 whitespace-nowrap">{fmtD(t.early_start)}→{fmtD(t.early_finish)}</span>}
                       {geo.hito && <span className="text-[9px] font-bold" style={{ color: col }}>◆</span>}
                     </div>
                   </div>
@@ -758,6 +946,104 @@ function InstalacionPanel({ det, busy, proyecto, onClose }: { det: InstalacionDe
     </div>
   )
 }
+// ── Vista INDICADORES: foto de un vistazo — proyectos activos por ingeniero ──
+// Una fila por ingeniero, ordenada por carga (pico semanal). Todo se deriva de las
+// tareas ya cargadas (sin backend). "Activo/abierto" = tarea NO terminada (estado ≠
+// hecha/na). Los chips de proyecto abren ese proyecto en el plan.
+function VistaIndicadores({ all, proyectos, onOpenProyecto }: { all: IngTarea[]; proyectos: IngProyecto[]; onOpenProyecto: (ext: string) => void }) {
+  const projColor = useMemo(() => { const m = new Map<string, string>(); proyectos.forEach((p, i) => m.set(p.proyecto_ext, PAL[i % PAL.length])); return m }, [proyectos])
+  const todayIso = useMemo(() => { const t = new Date(); t.setHours(0, 0, 0, 0); return t.toISOString().slice(0, 10) }, [])
+
+  const filas = useMemo(() => {
+    const abierta = (t: IngTarea) => !!t.asignado_nombre && t.estado !== 'hecha' && t.estado !== 'na'
+    const byEng = new Map<string, IngTarea[]>()
+    for (const t of all) { if (!abierta(t)) continue; const k = t.asignado_nombre!; if (!byEng.has(k)) byEng.set(k, []); byEng.get(k)!.push(t) }
+    return [...byEng.entries()].map(([nombre, tareas]) => {
+      // Proyectos activos (distintos), ordenados por código
+      const proys = [...new Set(tareas.map((t) => t.proyecto_ext).filter(Boolean) as string[])].sort()
+      // Pico de carga: máximo de tareas (con fechas) solapadas en una misma semana
+      const conFechas = tareas.filter((t) => t.fecha_inicio && t.fecha_fin)
+      let pico = 0
+      if (conFechas.length) {
+        let min = d(conFechas[0].fecha_inicio!), max = d(conFechas[0].fecha_fin!)
+        for (const t of conFechas) { const a = d(t.fecha_inicio!), b = d(t.fecha_fin!); if (a < min) min = a; if (b > max) max = b }
+        const w0 = mondayOf(min), nW = Math.ceil((max.getTime() - w0.getTime()) / (7 * DAY)) + 1
+        for (let w = 0; w < nW; w++) { const wk = w0.getTime() + w * 7 * DAY; const c = conFechas.filter((t) => d(t.fecha_inicio!).getTime() <= wk + 6 * DAY && d(t.fecha_fin!).getTime() >= wk).length; if (c > pico) pico = c }
+      }
+      // Próxima entrega: el fin más cercano que todavía no venció (si no, el más cercano)
+      const fins = (tareas.map((t) => t.fecha_fin).filter(Boolean) as string[]).sort()
+      const prox = fins.find((f) => f >= todayIso) ?? fins[0] ?? null
+      const vencidas = fins.filter((f) => f < todayIso).length
+      return { nombre, proys, nTareas: tareas.length, pico, prox, vencidas }
+    }).sort((a, b) => b.pico - a.pico || b.nTareas - a.nTareas || a.nombre.localeCompare(b.nombre))
+  }, [all, todayIso])
+
+  const totProy = useMemo(() => new Set(filas.flatMap((f) => f.proys)).size, [filas])
+
+  if (!filas.length) return (
+    <div className="lk-root"><style>{SCHED_CSS}</style>
+      <div className="lk-card p-10 text-center text-stone-400 text-sm">No hay tareas activas asignadas a ingenieros.</div>
+    </div>
+  )
+
+  return (
+    <div className="lk-root space-y-3">
+      <style>{SCHED_CSS}</style>
+      <div className="text-sm text-stone-500">
+        <b className="text-stone-800">{filas.length}</b> ingenieros · <b className="text-stone-800">{totProy}</b> proyectos activos · ordenado por carga (más cargado arriba)
+      </div>
+      <div className="lk-card overflow-x-auto">
+        <table className="w-full text-sm" style={{ borderCollapse: 'collapse' }}>
+          <thead>
+            <tr className="text-left text-[11px] uppercase tracking-wider text-stone-400">
+              <th className="font-semibold px-4 py-2.5">Ingeniero</th>
+              <th className="font-semibold px-4 py-2.5">Proyectos activos</th>
+              <th className="font-semibold px-4 py-2.5 text-center whitespace-nowrap">Tareas abiertas</th>
+              <th className="font-semibold px-4 py-2.5 text-center whitespace-nowrap">Pico de carga</th>
+              <th className="font-semibold px-4 py-2.5 whitespace-nowrap">Próxima entrega</th>
+            </tr>
+          </thead>
+          <tbody>
+            {filas.map((f) => {
+              const sem = cellApple(f.pico, 2, 4)  // semáforo: 1-2 ok, 3-4 ámbar, 5+ rojo
+              return (
+                <tr key={f.nombre} className="border-t border-stone-100 align-middle">
+                  <td className="px-4 py-3 font-semibold text-stone-900 whitespace-nowrap">{f.nombre}</td>
+                  <td className="px-4 py-3">
+                    <div className="flex items-center gap-1.5 flex-wrap">
+                      <span className="text-stone-400 font-semibold tabular-nums mr-1">{f.proys.length}</span>
+                      {f.proys.map((p) => (
+                        <button key={p} onClick={() => onOpenProyecto(p)} title={`Abrir ${p} en el plan`}
+                          className="inline-flex items-center rounded-md px-2 py-0.5 text-xs font-medium hover:brightness-95 transition"
+                          style={{ background: (projColor.get(p) ?? '#6b7280') + '1a', color: projColor.get(p) ?? '#374151' }}>
+                          {p}
+                        </button>
+                      ))}
+                      {!f.proys.length && <span className="text-stone-300">—</span>}
+                    </div>
+                  </td>
+                  <td className="px-4 py-3 text-center tabular-nums">
+                    <span className="font-semibold text-stone-800">{f.nTareas}</span>
+                    {f.vencidas > 0 && <span className="text-red-600 text-xs ml-1.5 whitespace-nowrap">· {f.vencidas} vencida{f.vencidas === 1 ? '' : 's'}</span>}
+                  </td>
+                  <td className="px-4 py-3 text-center">
+                    {f.pico > 0
+                      ? <span className="inline-block rounded-md px-2 py-0.5 text-xs font-semibold tabular-nums" style={{ background: sem.bg, color: sem.txt }}>{f.pico} <span className="font-normal">/sem</span></span>
+                      : <span className="text-stone-300">—</span>}
+                  </td>
+                  <td className="px-4 py-3 whitespace-nowrap tabular-nums">
+                    <span className={f.prox && f.prox < todayIso ? 'text-red-600 font-semibold' : 'text-stone-700'}>{fmtD(f.prox)}</span>
+                  </td>
+                </tr>
+              )
+            })}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
 // ── Vista SECUNDARIA: carga por ingeniero (agenda Gantt) ──
 function VistaCarga({ all, proyectos, selEng, setSelEng, onEdit }: { all: IngTarea[]; proyectos: IngProyecto[]; selEng: string; setSelEng: (s: string) => void; onEdit: (t: IngTarea) => void }) {
   const projColor = useMemo(() => { const m = new Map<string, string>(); proyectos.forEach((p, i) => m.set(p.proyecto_ext, PAL[i % PAL.length])); return m }, [proyectos])
@@ -800,13 +1086,15 @@ function VistaCarga({ all, proyectos, selEng, setSelEng, onEdit }: { all: IngTar
   }, [all, selEng, ingenieros])
 
   return (
-    <div className="space-y-4">
+    <div className="lk-root space-y-4">
+      <style>{SCHED_CSS}</style>
       <div className="flex flex-wrap gap-2">
         {ingenieros.map((e) => {
           const on = e.nombre === selEng
           return (
-            <button key={e.nombre} onClick={() => setSelEng(e.nombre)} className={`rounded-xl border px-3 py-2 text-left transition-colors ${on ? 'border-forest-500 bg-forest-50 ring-1 ring-forest-300' : 'border-stone-200 bg-white hover:border-stone-300'}`}>
-              <div className={`text-sm font-semibold ${on ? 'text-forest-800' : 'text-stone-700'}`}>{e.nombre}</div>
+            <button key={e.nombre} onClick={() => setSelEng(e.nombre)} className="rounded-xl border px-3 py-2 text-left transition-colors"
+              style={on ? { borderColor: ACC, background: '#eef4fd', boxShadow: 'inset 0 0 0 1px rgba(10,108,223,.3)' } : { borderColor: '#e5e5ea', background: '#fff' }}>
+              <div className="text-sm font-semibold" style={{ color: on ? '#0a5cc2' : '#44403c' }}>{e.nombre}</div>
               <div className="text-[10.5px] text-stone-400">{e.nProj} proyectos · pico <b className={e.pico >= 3 ? 'text-rose-600' : 'text-stone-600'}>{e.pico}</b></div>
             </button>
           )
@@ -814,16 +1102,16 @@ function VistaCarga({ all, proyectos, selEng, setSelEng, onEdit }: { all: IngTar
       </div>
 
       {eng && (
-        <div className="rounded-2xl border border-stone-200 bg-white overflow-hidden">
+        <div className="lk-card">
           <div className="flex items-center gap-3 px-4 py-3 border-b border-stone-100 flex-wrap">
-            <Gauge size={17} className="text-forest-600" /><h2 className="font-bold text-stone-800">{eng.meta.nombre}</h2>
+            <Gauge size={17} style={{ color: ACC }} /><h2 className="font-bold text-stone-800">{eng.meta.nombre}</h2>
             <span className="text-xs text-stone-400">{fmtD(eng.meta.min.toISOString().slice(0, 10))} → {fmtD(eng.meta.max.toISOString().slice(0, 10))} · {eng.lanes.length} proyectos · pico <b className={eng.meta.pico >= 3 ? 'text-rose-600' : 'text-stone-600'}>{eng.meta.pico} a la vez</b></span>
           </div>
           <div className="overflow-x-auto"><div className="min-w-[820px]">
             <div className="flex items-stretch border-b border-stone-100 bg-stone-50/60">
               <div className="w-52 shrink-0 px-3 py-1.5 text-[10px] uppercase tracking-wide text-stone-400 font-semibold">Proyecto</div>
               <div className="relative flex-1 h-7">
-                {eng.months.map((m, i) => <div key={i} className="absolute top-0 bottom-0 border-l border-stone-200 flex items-center pl-1.5 text-[10.5px] font-semibold text-forest-700" style={{ left: `${m.startPct}%` }}>{m.label}</div>)}
+                {eng.months.map((m, i) => <div key={i} className="absolute top-0 bottom-0 border-l border-stone-200 flex items-center pl-1.5 text-[10.5px] font-semibold" style={{ left: `${m.startPct}%`, color: ACC }}>{m.label}</div>)}
                 {eng.hoyPct !== null && <div className="absolute top-0 bottom-0 border-l-2 border-rose-400 z-10" style={{ left: `${eng.hoyPct}%` }} />}
               </div>
             </div>
@@ -888,7 +1176,8 @@ function EditModal({ tarea, proyecto, engineers, planTareas, aristas, onClose, o
   //  · Paralela a (SS): ESTA arranca junto con… → arista (ESTA ← PAR), tipo SS.
   // Las FS y las SS se separan por a.tipo (una SS no es un predecesor, arrancan juntas).
   const origPreds = useMemo(() => (tarea && aristas ? aristas.filter((a) => a.tarea_id === tarea.id && a.tipo !== 'SS') : []), [tarea, aristas])
-  const [preds, setPreds] = useState<{ id: number; lag: number }[]>(origPreds.map((a) => ({ id: a.depende_de_id, lag: a.lag_dias })))
+  const [preds, setPreds] = useState<{ id: number; lag: number; tipo: 'FS' | 'FF' | 'SF' }[]>(
+    origPreds.map((a) => ({ id: a.depende_de_id, lag: a.lag_dias, tipo: (a.tipo === 'FF' || a.tipo === 'SF') ? a.tipo : 'FS' })))
   const origSuccs = useMemo(() => (tarea && aristas ? aristas.filter((a) => a.depende_de_id === tarea.id && a.tipo !== 'SS') : []), [tarea, aristas])
   const [succs, setSuccs] = useState<{ id: number; lag: number }[]>(origSuccs.map((a) => ({ id: a.tarea_id, lag: a.lag_dias })))
   // Paralelas (SS): la relación es simétrica ("arrancan juntas"). Se muestran las de
@@ -903,7 +1192,7 @@ function EditModal({ tarea, proyecto, engineers, planTareas, aristas, onClose, o
   const opciones = useMemo(() => (planTareas ?? []).filter((t) => t.id !== tarea?.id && !preds.some((p) => p.id === t.id) && !succs.some((s) => s.id === t.id) && !pars.some((p) => p === t.id)), [planTareas, tarea, preds, succs, pars])
 
   const syncDeps = async (id: number) => {
-    for (const p of preds) await ingenieriaService.agregarDep(id, p.id, p.lag)         // upsert (agrega o cambia lag)
+    for (const p of preds) await ingenieriaService.agregarDep(id, p.id, p.lag, p.tipo)  // upsert (agrega o cambia tipo/lag)
     for (const o of origPreds) if (!preds.some((p) => p.id === o.depende_de_id)) await ingenieriaService.borrarDep(id, o.depende_de_id)
     // Sucesores: la arista es (SUCESOR depende de ESTA) → agregarDep(succId, id).
     for (const s of succs) await ingenieriaService.agregarDep(s.id, id, s.lag)
@@ -1025,12 +1314,18 @@ function EditModal({ tarea, proyecto, engineers, planTareas, aristas, onClose, o
 
           {/* Predecesores — esta tarea empieza después de… (recalcula holgura al guardar) */}
           {planTareas && (
-            <L t="Predecesores · empieza después de">
+            <L t="Predecesores · depende de">
               <div className="space-y-1.5">
                 {preds.length === 0 && <div className="text-[12px] text-stone-400 italic">Sin predecesores (arranca al inicio del proyecto).</div>}
                 {preds.map((p) => (
                   <div key={p.id} className="flex items-center gap-2 bg-stone-50 rounded-lg px-2 py-1.5">
                     <span className="flex-1 text-[13px] text-stone-700 truncate">{nameOf(p.id)}</span>
+                    <select value={p.tipo} onChange={(e) => setPreds((xs) => xs.map((x) => x.id === p.id ? { ...x, tipo: e.target.value as 'FS' | 'FF' | 'SF' } : x))}
+                      className="rounded-md border border-stone-300 px-1 py-1 text-[11px] text-stone-700" title="Tipo de relación (MS Project)">
+                      <option value="FS">después de (FS)</option>
+                      <option value="FF">termina junto (FF)</option>
+                      <option value="SF">inicio→fin (SF)</option>
+                    </select>
                     <span className="text-[11px] text-stone-400">lag</span>
                     <input type="number" step="1" value={p.lag} onChange={(e) => setPreds((xs) => xs.map((x) => x.id === p.id ? { ...x, lag: Math.trunc(Number(e.target.value) || 0) } : x))}
                       className="w-14 rounded-md border border-stone-300 px-1.5 py-1 text-[12px] text-stone-800" />
@@ -1039,7 +1334,7 @@ function EditModal({ tarea, proyecto, engineers, planTareas, aristas, onClose, o
                   </div>
                 ))}
                 {opciones.length > 0 && (
-                  <select value="" onChange={(e) => { const id = Number(e.target.value); if (id) setPreds((xs) => [...xs, { id, lag: 0 }]) }}
+                  <select value="" onChange={(e) => { const id = Number(e.target.value); if (id) setPreds((xs) => [...xs, { id, lag: 0, tipo: 'FS' }]) }}
                     className="inp text-[13px]">
                     <option value="">+ agregar predecesor…</option>
                     {opciones.map((t) => <option key={t.id} value={t.id}>{t.nombre}</option>)}

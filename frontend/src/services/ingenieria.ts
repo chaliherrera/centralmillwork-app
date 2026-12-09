@@ -19,6 +19,8 @@ export interface IngTarea {
   allocation_pct: number
   dur_dias: number
   orden_visual: number | null       // orden de la FILA en la lista (drag visual, no toca fechas)
+  no_antes_de: string | null        // restricción: "no empieza antes de" (fecha fijada)
+  avance_pct: number | null         // % de avance efectivo (0..1)
   fecha_inicio: string | null
   fecha_fin: string | null
   fecha_compromiso: string | null   // "comprometida + cumplida": cuándo se hará
@@ -106,9 +108,14 @@ export interface IngTareaCelda {
 export interface IngEtapaCarga { clave: string; nombre: string; orden: number; hito: string | null; counts: number[]; overlay?: number[] }
 export interface IngCargaEtapas { semanas: string[]; etapas: IngEtapaCarga[]; sugerencia?: string }
 export interface IngProyectoEtapa { proyecto_ext: string | null; nombre: string; asignado_nombre: string | null; fecha_inicio: string | null; fecha_fin: string | null }
-// Deal en curso (handoff Estimados → Cliente → PM)
-export type DealEstado = 'borrador' | 'esperando_pm' | 'plan_propuesto' | 'esperando_cliente' | 'aprobado'
+// Lookahead: día a día de una etapa en un rango, across proyectos.
+export interface IngLookaheadProyecto { proyecto_ext: string | null; nombre: string; asignado_nombre: string | null; inicio: string | null; fin: string | null; n_items: number | null; dias: boolean[] }
+export interface IngLookahead { etapa: { clave: string; nombre: string } | null; dias: string[]; simultaneos: number[]; proyectos: IngLookaheadProyecto[] }
+// Deal en curso (handoff Estimados → Cliente → Scheduler)
+export type DealEstado = 'borrador' | 'esperando_scheduler' | 'esperando_pm' | 'plan_propuesto' | 'esperando_cliente' | 'aprobado'
 export interface IngDealEnCurso { proyecto_id: number; codigo: string; nombre: string; cliente: string | null; estado: string; deal_estado: DealEstado; fecha_objetivo: string | null; n_tareas: number; portal_token: string | null; deal_aprobado_at: string | null }
+// Bandeja del Scheduler: take-offs esperando que arme el plan.
+export interface PendienteScheduler { proyecto_id: number; codigo: string; nombre: string; cliente: string | null; deal_estado: 'esperando_scheduler' | 'esperando_pm'; fecha_solicitada: string | null; fecha_objetivo: string | null; items_qty: number | null; n_tareas: number }
 export interface ReservaTarea { id: number; nombre: string; asignado_nombre: string | null; fecha_inicio: string | null; fecha_fin: string | null; tipo_clave: string | null }
 export interface ReservaProyecto { proyecto_id: number; proyecto_codigo: string; proyecto_nombre: string; proyecto_ext: string | null; fecha_objetivo: string | null; tareas: ReservaTarea[] }
 
@@ -119,6 +126,12 @@ export interface IngTareaPlan extends IngTarea {
   late_finish: string | null
   holgura_dias: number | null
   critico: boolean
+  fila: number                  // número 1..N (el "#" de MS Project)
+  predecesores_txt: string      // columna de predecesoras ("5FF+2d,3SS")
+  baseline_inicio: string | null
+  baseline_fin: string | null
+  variance_dias: number | null  // fin − línea base (días hábiles; >0 = atrasada)
+  avance_auto: boolean          // true = el % lo calcula el sistema (read-only)
 }
 export interface IngArista { tarea_id: number; depende_de_id: number; tipo: string; lag_dias: number; ignorada_at?: string | null }
 export interface EstadoDeposito {
@@ -194,10 +207,18 @@ export interface NovedadCliente {
 export interface Ingeniero { nombre: string; activo: boolean; hace_cnc: boolean; usuario_id: string | null; tareas_activas: number }
 export interface IngPlan {
   proyecto_ext: string
+  proyecto_id: number | null
+  nombre: string | null
+  cliente: string | null
+  millwork_total: number | null
+  stone_total: number | null
+  intake_comments: string | null
   fecha_inicio: string | null
   fecha_entrega: string | null
   status_ext: string | null
   proyecto_estado: string | null
+  deal_estado: string | null      // esperando_pm = el Scheduler lo está armando; plan_propuesto = ya enviado a Estimados
+  propuesta_generada: boolean     // false = borrador (Gantt y totales vacíos hasta "Generar plan propuesto")
   n_items: number | null
   presupuesto: number | null
   fin_proyectado: string | null
@@ -209,6 +230,16 @@ export interface IngPlan {
   instalacion: EstadoInstalacion
   tareas: IngTareaPlan[]
   aristas: IngArista[]
+  error_cpm: string | null       // aviso si hay un ciclo de dependencias (el CPM no recalcula)
+}
+
+// Resultado de editar predecesoras por texto (preview o aplicado)
+export interface ErrorPred { codigo: string; mensaje: string; fragmento?: string; fila?: number }
+export interface SetPredecesoresResp {
+  ok: boolean
+  texto_normalizado: string
+  diffs: Array<{ id: number; nombre: string; ef_antes: string | null; ef_despues: string | null }>
+  fin_antes: string | null; fin_despues: string | null; holgura: number; en_riesgo: boolean
 }
 
 export interface TareaInput {
@@ -221,6 +252,7 @@ export interface TareaInput {
   fecha_fin?: string | null
   estado?: string
   comentario?: string | null
+  avance_pct?: number | null
 }
 
 export const ingenieriaService = {
@@ -237,6 +269,8 @@ export const ingenieriaService = {
     api.get<ApiResponse<IngCargaEtapas>>('/ingenieria/carga-etapas', { params: sugerencia ? { sugerencia } : undefined }).then((r) => r.data),
   getEtapaDetalle: (etapa: string, semana: string) =>
     api.get<ApiResponse<IngProyectoEtapa[]>>('/ingenieria/carga-etapas/detalle', { params: { etapa, semana } }).then((r) => r.data),
+  getLookahead: (etapa: string, desde: string, semanas: number) =>
+    api.get<ApiResponse<IngLookahead>>('/ingenieria/lookahead', { params: { etapa, desde, semanas } }).then((r) => r.data),
   getPlan: (proyecto: string) =>
     api.get<ApiResponse<IngPlan>>('/ingenieria/plan', { params: { proyecto } }).then((r) => r.data),
   // Gate del depósito: el PM lo abre/cierra a mano (la confirmación de Finanzas se lee sola)
@@ -255,9 +289,19 @@ export const ingenieriaService = {
   confirmarReserva: (proyectoId: number, asignaciones?: { id: number; asignado_nombre: string }[]) =>
     api.post<ApiResponse<{ confirmadas: number }>>(`/ingenieria/reserva/${proyectoId}/confirmar`, { asignaciones }).then((r) => r.data),
 
-  // ── Handoff Estimados → Cliente → PM ──
+  // ── Scheduler arma el plan (proceso simplificado), todo desde "por proyecto" ──
+  proponerFechas: (proyectoId: number) =>
+    api.post<ApiResponse<{ ok: boolean }>>(`/ingenieria/proyecto/${proyectoId}/proponer-fechas`).then((r) => r.data),
+  generarPropuesto: (proyectoId: number) =>
+    api.post<ApiResponse<{ ok: boolean }>>(`/ingenieria/proyecto/${proyectoId}/generar-propuesto`).then((r) => r.data),
+  enviarEstimados: (proyectoId: number) =>
+    api.post<ApiResponse<{ ok: boolean }>>(`/ingenieria/proyecto/${proyectoId}/enviar-estimados`).then((r) => r.data),
+
+  // ── Handoff Estimados → Cliente → Scheduler ──
   dealsEnCurso: () =>
     api.get<ApiResponse<IngDealEnCurso[]>>('/ingenieria/deals').then((r) => r.data),
+  pendientesScheduler: () =>
+    api.get<ApiResponse<PendienteScheduler[]>>('/ingenieria/scheduler/pendientes').then((r) => r.data),
   enviarCliente: (proyectoId: number) =>
     api.post<ApiResponse<{ ok: boolean }>>(`/ingenieria/proyecto/${proyectoId}/enviar-cliente`).then((r) => r.data),
   clienteAprobo: (proyectoId: number) =>
@@ -299,8 +343,9 @@ export const ingenieriaService = {
   borrarTarea: (id: number) =>
     api.delete<ApiResponse<{ ok: boolean; reconectadas: number }>>(`/ingenieria/tareas/${id}`).then((r) => r.data),
 
-  // Dependencias. tipo: 'FS' (por defecto, "después de") o 'SS' ("arranca junto con" = paralela).
-  agregarDep: (tareaId: number, depende_de_id: number, lag_dias = 0, tipo: 'FS' | 'SS' = 'FS') =>
+  // Dependencias. tipo: FS (default, "después de"), SS ("arranca junto con"), FF
+  // ("termina junto con") o SF (inicio→fin). El backend valida los 4.
+  agregarDep: (tareaId: number, depende_de_id: number, lag_dias = 0, tipo: 'FS' | 'SS' | 'FF' | 'SF' = 'FS') =>
     api.post<ApiResponse<{ ok: boolean }>>(`/ingenieria/tareas/${tareaId}/dep`, { depende_de_id, lag_dias, tipo }).then((r) => r.data),
   borrarDep: (tareaId: number, dependeDeId: number) =>
     api.delete<ApiResponse<{ ok: boolean }>>(`/ingenieria/tareas/${tareaId}/dep/${dependeDeId}`).then((r) => r.data),
@@ -313,6 +358,16 @@ export const ingenieriaService = {
   // Edición atómica de dependencias (para deshacer / EditModal).
   bulkDeps: (ext: string, remove: CambioDep[], add: CambioDep[], dry_run = false) =>
     api.put<ApiResponse<MoverResult>>(`/ingenieria/proyecto/${ext}/deps`, { remove, add, dry_run }).then((r) => r.data),
+  // Columna "Predecesoras" estilo MS Project: texto "5FF+2d,3SS". dry_run = preview.
+  // Lanza con response 422 { message, errores } si el texto es inválido.
+  setPredecesores: (tareaId: number, texto: string, dry_run = false) =>
+    api.put<ApiResponse<SetPredecesoresResp>>(`/ingenieria/tareas/${tareaId}/predecesores`, { texto, dry_run }).then((r) => r.data),
+  // Fase 3: congelar la línea base del proyecto (histórico; la más reciente es la activa).
+  guardarBaseline: (ext: string, nota?: string) =>
+    api.post<ApiResponse<{ ok: boolean; baseline_id: number; n: number }>>(`/ingenieria/proyecto/${ext}/baseline`, { nota }).then((r) => r.data),
+  // Fijar/liberar una fecha (restricción tipo MS Project vía piso no_antes_de). fecha=null libera.
+  fijarFecha: (id: number, campo: 'inicio' | 'fin', fecha: string | null) =>
+    api.put<ApiResponse<{ ok: boolean }>>(`/ingenieria/tareas/${id}/fecha`, { campo, fecha }).then((r) => r.data),
   // Cambiar el ingeniero propuesto (reasigna todas las tareas de ingeniería + re-ancla).
   reasignarIngeniero: (ext: string, ingeniero: string, dry_run = false) =>
     api.post<ApiResponse<ReasignarPreview>>(`/ingenieria/proyecto/${ext}/reasignar-ingeniero`, { ingeniero, dry_run }).then((r) => r.data),
@@ -323,6 +378,7 @@ export interface ReasignarPreview {
   ingeniero_actual: string | null; ingeniero_nuevo: string; disponible_desde: string
   fin_actual: string | null; fin_nuevo: string; entrega: string
   holgura_dias: number; entra: boolean; n_tareas: number
+  sin_fechas?: boolean   // borrador sin fechas: se asigna sin preview de fechas
 }
 
 export interface CambioDep { tarea_id: number; depende_de_id: number; tipo?: string; lag_dias?: number }

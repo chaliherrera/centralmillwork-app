@@ -2,11 +2,12 @@ import { Router } from 'express'
 import { requireRole } from '../../middleware/auth'
 import {
   resumenHandler, tareasHandler, cargaHandler, cargaDetalleHandler,
-  cargaEtapasHandler, etapaDetalleHandler, planHandler,
+  cargaEtapasHandler, etapaDetalleHandler, lookaheadHandler, planHandler,
   crearTareaHandler, actualizarTareaHandler, avanceTareaHandler, borrarTareaHandler,
-  agregarDepHandler, borrarDepHandler, bulkDepsHandler, moverTareaHandler, reordenarVisualHandler, reasignarIngenieroHandler,
+  agregarDepHandler, borrarDepHandler, bulkDepsHandler, setPredecesoresHandler, fijarFechaHandler, guardarBaselineHandler, moverTareaHandler, reordenarVisualHandler, reasignarIngenieroHandler,
   reservarHandler, reservasPendientesHandler, confirmarReservaHandler, liberarReservaHandler,
-  dealsEnCursoHandler, enviarClienteHandler, clienteAproboHandler, activarProyectoHandler,
+  proponerFechasHandler, generarPropuestaHandler, enviarEstimadosHandler,
+  dealsEnCursoHandler, pendientesSchedulerHandler, enviarClienteHandler, clienteAproboHandler, activarProyectoHandler,
   overrideDepositoHandler, reprogramacionesHandler, depositosBloqueandoHandler, pagosPorCobrarHandler, instalacionesPMHandler, muestrasEstadoHandler,
   comprasEstadoHandler, instalacionDetalleHandler, escritorioHandler, escritorioResumenHandler,
   novedadesClienteHandler, ingenierosHandler, actualizarIngenieroHandler,
@@ -18,9 +19,12 @@ const router = Router()
 //  · READ  = ver el plan/carga (incluye ENGINEERING y VIEWER).
 //  · PM    = GESTIÓN de recursos = estructura del plan (crear/borrar/asignar/mover/deps).
 //  · EXEC  = REPORTAR AVANCE de la propia tarea (estado/comentario) — lo hace Ingeniería.
-const READ = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'ENGINEERING', 'VIEWER')
-const PM = requireRole('ADMIN', 'PROJECT_MANAGEMENT')
-const EXEC = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'ENGINEERING')
+const READ = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'ESTIMADOS', 'ENGINEERING', 'VIEWER')
+const PM = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER')
+const EXEC = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'ENGINEERING')
+// DEAL = el "front del deal": proponer/enviar al cliente/registrar su decisión.
+// Lo comparten quien dirige la planificación (PM/Scheduler) y Estimados.
+const DEAL = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'ESTIMADOS')
 
 router.get('/resumen', READ, resumenHandler)
 router.get('/tareas', READ, tareasHandler)
@@ -28,6 +32,7 @@ router.get('/carga', READ, cargaHandler)
 router.get('/carga/detalle', READ, cargaDetalleHandler)
 router.get('/carga-etapas', READ, cargaEtapasHandler)
 router.get('/carga-etapas/detalle', READ, etapaDetalleHandler)
+router.get('/lookahead', READ, lookaheadHandler)   // día a día de una etapa en un rango
 router.get('/plan', READ, planHandler)
 router.get('/reprogramaciones', READ, reprogramacionesHandler)  // pedidos del ingeniero → bandeja del PM
 router.get('/depositos-bloqueando', READ, depositosBloqueandoHandler)  // depósito impago con compras listas → bandeja del PM
@@ -36,7 +41,7 @@ router.get('/instalaciones-pm', READ, instalacionesPMHandler)  // instalaciones 
 router.get('/muestras-estado', READ, muestrasEstadoHandler)  // estado de muestras por proyecto → escritorio ingeniero (#6)
 router.get('/compras-estado', READ, comprasEstadoHandler)  // estado de compras por proyecto → escritorio ingeniero (#9)
 // Escritorio por rol (todos los roles operativos ven el suyo — Compras/Producción incluidos).
-const ESCRITORIO = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'ENGINEERING', 'PROCUREMENT', 'PRODUCTION', 'SHOP_MANAGER', 'LOGISTICA', 'CONTABILIDAD', 'FIELD')
+const ESCRITORIO = requireRole('ADMIN', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'ESTIMADOS', 'ENGINEERING', 'PROCUREMENT', 'PRODUCTION', 'SHOP_MANAGER', 'LOGISTICA', 'CONTABILIDAD', 'FIELD')
 router.get('/escritorio/resumen', ESCRITORIO, escritorioResumenHandler)  // badge "te toca: N" del menú
 router.get('/escritorio/novedades-cliente', ESCRITORIO, novedadesClienteHandler)  // decisiones del cliente en el portal (#8)
 router.get('/escritorio', ESCRITORIO, escritorioHandler)
@@ -51,6 +56,9 @@ router.delete('/tareas/:id', PM, borrarTareaHandler)
 router.post('/tareas/:id/dep', PM, agregarDepHandler)
 router.delete('/tareas/:id/dep/:depId', PM, borrarDepHandler)
 router.put('/proyecto/:ext/deps', PM, bulkDepsHandler)          // edición atómica de deps (drag&drop / EditModal)
+router.put('/tareas/:id/predecesores', PM, setPredecesoresHandler)  // columna "Predecesoras" estilo MS Project (texto)
+router.put('/tareas/:id/fecha', PM, fijarFechaHandler)               // fijar/liberar fecha (restricción MSP)
+router.post('/proyecto/:ext/baseline', PM, guardarBaselineHandler)   // congelar línea base (Fase 3)
 router.post('/tareas/:id/mover', PM, moverTareaHandler)          // reordenar tarea (drag&drop, recablea deps — legacy)
 router.post('/proyecto/:ext/orden-visual', PM, reordenarVisualHandler)  // reordenar la FILA (drag visual, NO toca fechas)
 router.post('/proyecto/:ext/reasignar-ingeniero', PM, reasignarIngenieroHandler)  // cambiar ingeniero propuesto (bulk + re-ancla)
@@ -62,15 +70,20 @@ router.post('/proyecto/:ext/deposito', PM, overrideDepositoHandler)
 
 // Reserva de capacidad (la dispara Estimados/PM)
 router.post('/proyecto/:id/reservar', PM, reservarHandler)
+router.post('/proyecto/:id/proponer-fechas', PM, proponerFechasHandler)   // ayuda del Scheduler: enciende el ancla + CPM
+router.post('/proyecto/:id/generar-propuesto', PM, generarPropuestaHandler) // Scheduler da por listas las fechas (muestra totales)
+router.post('/proyecto/:id/enviar-estimados', PM, enviarEstimadosHandler)   // concluye: endurece + deal → plan_propuesto
 router.delete('/proyecto/:id/reserva', PM, liberarReservaHandler)
 router.get('/reservas-pendientes', READ, reservasPendientesHandler)
 router.post('/reserva/:proyectoId/confirmar', PM, confirmarReservaHandler)
 
-// Handoff Estimados → Cliente → PM. Estimados y PM comparten roles (ADMIN/PM);
-// la separación es por ubicación en la UI (tracker de Estimados vs bandeja del PM).
+// Handoff Estimados → Cliente → Scheduler. El front del deal (proponer/enviar/
+// registrar decisión del cliente) lo hace Estimados (grupo DEAL). La ACTIVACIÓN
+// del proyecto la dispara el Scheduler/PM (grupo PM).
 router.get('/deals', READ, dealsEnCursoHandler)
-router.post('/proyecto/:id/enviar-cliente', PM, enviarClienteHandler)
-router.post('/proyecto/:id/cliente-aprobo', PM, clienteAproboHandler)
+router.get('/scheduler/pendientes', PM, pendientesSchedulerHandler)  // bandeja del Scheduler: take-offs esperando plan
+router.post('/proyecto/:id/enviar-cliente', DEAL, enviarClienteHandler)
+router.post('/proyecto/:id/cliente-aprobo', DEAL, clienteAproboHandler)
 router.post('/proyecto/:id/activar', PM, activarProyectoHandler)
 
 export default router

@@ -9,11 +9,14 @@
 
 import type { PoolClient } from 'pg'
 import pool from '../../../db/pool'
-import { loadFeriados, addBusinessDays, businessDaysBetween, type ISODate } from '../../schedule/domain/calendario'
+import { loadFeriados, addBusinessDays, subBusinessDays, businessDaysBetween, isBusinessDay, type ISODate } from '../../schedule/domain/calendario'
 import { cargarColaIngenieros, ROLES_INGENIERO } from './planificador'
 import { capturarFechasReales } from '../../schedule/domain/captura'
 import { proyectarHitos, esInferida, type HitoPlantilla, type PasoFechas } from '../../schedule/domain/proyeccion'
-import { calcularHolgura, type TareaCPM, type AristaCPM, type HolguraTarea, type HolguraProyecto } from './holgura'
+import { calcularHolgura, normalizarTipoDep, type TareaCPM, type AristaCPM, type HolguraTarea, type HolguraProyecto } from './holgura'
+import { logger } from '../../../utils/logger'
+import { captureException } from '../../../utils/sentry'
+import { parsearPredecesores, resolverPredecesores, formatearPredecesores, type ErrorPred } from './predecesores'
 import { tieneCiclo, planificarMovimiento, type CambioArista, type AristaRe, type TareaRe } from './reordenar'
 import { estadoDeposito, type EstadoDeposito } from './deposito'
 import { estadoMuestras, type EstadoMuestras } from './muestras'
@@ -39,6 +42,7 @@ export interface Tarea {
   fecha_compromiso: string | null   // patrón "comprometida + cumplida": cuándo se hará
   fecha_fin_real: string | null     // cuándo se cumplió realmente
   no_antes_de: string | null        // piso explícito (planificador: disponibilidad del ingeniero)
+  avance_pct: number | null         // % de avance MANUAL (0..1) para pasos de diseño
   estado: string
   status_ext: string | null
   comentario: string | null
@@ -93,7 +97,7 @@ export async function listTareas(runner: QueryRunner, proyectoExt?: string): Pro
             to_char(t.fecha_fin,'YYYY-MM-DD') AS fecha_fin,
             to_char(t.fecha_compromiso,'YYYY-MM-DD') AS fecha_compromiso,
             to_char(t.fecha_fin_real,'YYYY-MM-DD') AS fecha_fin_real,
-            to_char(t.no_antes_de,'YYYY-MM-DD') AS no_antes_de,
+            to_char(t.no_antes_de,'YYYY-MM-DD') AS no_antes_de, t.avance_pct,
             t.estado, t.status_ext, t.comentario, t.reprogramacion_pedida, t.reprogramacion_motivo,
             t.decision, t.decision_comentarios, t.envio_metodo
        FROM ing_tareas t
@@ -264,6 +268,55 @@ export async function getProyectosDeEtapa(runner: QueryRunner, clave: string, se
   return rows as any
 }
 
+// ── Lookahead: una ETAPA, un rango de semanas, DÍA A DÍA across proyectos ──
+// Qué proyectos deben trabajarse cada día en esa etapa, cuántos simultáneos, y la
+// cantidad de ítems por proyecto. (Los montos $ quedan fuera: los costos reales no
+// están en main — ver [[project_estimados_costeo_2026_09_30]].)
+export interface LookaheadProyecto {
+  proyecto_ext: string | null; nombre: string; asignado_nombre: string | null
+  inicio: string | null; fin: string | null; n_items: number | null
+  dias: boolean[]   // activo cada día del rango (alineado con `dias`)
+}
+export interface LookaheadResp {
+  etapa: { clave: string; nombre: string } | null
+  dias: string[]          // días hábiles del rango
+  simultaneos: number[]   // cuántos proyectos activos cada día
+  proyectos: LookaheadProyecto[]
+}
+
+export async function getLookaheadEtapa(runner: QueryRunner, clave: string, desde: string, hasta: string): Promise<LookaheadResp> {
+  const { rows: [tt] } = await runner.query<{ nombre: string }>(`SELECT nombre FROM ing_tarea_tipos WHERE clave = $1`, [clave])
+  const etapa = tt ? { clave, nombre: tt.nombre } : null
+  const feriados = await loadFeriados(runner)
+  // Días HÁBILES del rango (lun-vie menos feriados), con tope de seguridad.
+  const dias: string[] = []
+  const DAY = 86_400_000
+  let cur = Date.parse(desde + 'T00:00:00Z'); const end = Date.parse(hasta + 'T00:00:00Z')
+  while (cur <= end && dias.length < 90) {
+    const iso = new Date(cur).toISOString().slice(0, 10)
+    if (isBusinessDay(iso, feriados)) dias.push(iso)
+    cur += DAY
+  }
+  const { rows } = await runner.query<{ proyecto_ext: string | null; nombre: string; asignado_nombre: string | null; inicio: string | null; fin: string | null; n_items: number | null }>(
+    `SELECT t.proyecto_ext, t.nombre, t.asignado_nombre,
+            to_char(t.fecha_inicio,'YYYY-MM-DD') AS inicio, to_char(t.fecha_fin,'YYYY-MM-DD') AS fin, ip.n_items
+       FROM ing_tareas t JOIN ing_tarea_tipos tt ON tt.id = t.tipo_id
+       LEFT JOIN ing_proyectos ip ON ip.proyecto_ext = t.proyecto_ext
+      WHERE tt.clave = $1 AND t.estado <> 'hecha' AND t.origen IN ('import_excel','app')
+        AND t.fecha_inicio <= $3::date AND t.fecha_fin >= $2::date
+      ORDER BY t.fecha_inicio NULLS LAST, t.proyecto_ext`, [clave, desde, hasta])
+  const simultaneos = dias.map(() => 0)
+  const proyectos: LookaheadProyecto[] = rows.map((r) => {
+    const activos = dias.map((dia, i) => {
+      const on = !!(r.inicio && r.fin && dia >= r.inicio && dia <= r.fin)
+      if (on) simultaneos[i]++
+      return on
+    })
+    return { proyecto_ext: r.proyecto_ext, nombre: r.nombre, asignado_nombre: r.asignado_nombre, inicio: r.inicio, fin: r.fin, n_items: r.n_items, dias: activos }
+  })
+  return { etapa, dias, simultaneos, proyectos }
+}
+
 // ── Plan de UN proyecto: tareas + dependencias + holgura/riesgo (CPM) ──
 export interface TareaPlan extends Tarea {
   early_start: string | null
@@ -271,16 +324,30 @@ export interface TareaPlan extends Tarea {
   late_finish: string | null
   holgura_dias: number | null
   critico: boolean
+  fila: number                  // posición 1..N en la lista (el "número" de MS Project)
+  predecesores_txt: string      // columna estilo MS Project ("5FF+2d,3SS"), derivada
+  baseline_inicio: string | null  // inicio congelado en la línea base activa
+  baseline_fin: string | null     // fin congelado en la línea base activa
+  variance_dias: number | null    // fin calculado − fin de la línea base (días hábiles; >0 = atrasada)
+  avance_auto: boolean            // true = el % de avance lo calcula el sistema (read-only); false = manual
 }
 export interface AristaPlan { tarea_id: number; depende_de_id: number; tipo: string; lag_dias: number; ignorada_at?: string | null }
 export interface PlanProyecto {
   proyecto_ext: string
+  proyecto_id: number | null    // para las acciones del deal (proponer/generar/enviar)
+  nombre: string | null         // del take-off (para "Ver take off")
+  cliente: string | null        // del take-off
+  millwork_total: number | null // costo de millwork cargado en el take-off
+  stone_total: number | null    // costo de piedra cargado en el take-off
+  intake_comments: string | null // notas del take-off
   fecha_inicio: string | null   // inicio del proyecto (ancla hacia adelante)
   fecha_entrega: string | null  // entrega FIJA (ancla hacia atrás) — sagrada
   status_ext: string | null
   proyecto_estado: string | null // estado del proyecto (prospecto|activo…): gates de UI solo cuando activo
+  deal_estado: string | null      // etapa del deal (esperando_pm=armando | plan_propuesto=ya enviado a Estimados…)
   n_items: number | null
   presupuesto: number | null
+  propuesta_generada: boolean    // false = borrador recién armado por el Scheduler (totales ocultos hasta "Generar plan propuesto")
   fin_proyectado: string | null // cuándo termina la cadena
   holgura_proyecto: number      // días hábiles de holgura del proyecto (< 0 = riesgo)
   en_riesgo: boolean
@@ -290,18 +357,25 @@ export interface PlanProyecto {
   instalacion: EstadoInstalacion // avance del módulo de instalación de campo (I-04/I-07)
   tareas: TareaPlan[]
   aristas: AristaPlan[]
+  error_cpm: string | null       // si hay un ciclo de dependencias, el CPM no recalcula y acá va el aviso
 }
 
 /** Devuelve el plan completo de un proyecto con la holgura de cada tarea. */
 export async function getPlanProyecto(runner: QueryRunner, proyectoExt: string): Promise<PlanProyecto> {
-  const { rows: hdr } = await runner.query<{ ini: string | null; entrega: string | null; status: string | null; n_items: number | null; presupuesto: string | null; estado: string | null }>(
+  const { rows: hdr } = await runner.query<{ ini: string | null; entrega: string | null; status: string | null; n_items: number | null; presupuesto: string | null; estado: string | null; deal_estado: string | null; propuesta_generada: boolean; proyecto_id: number | null; nombre: string | null; cliente: string | null; millwork_total: string | null; stone_total: string | null; intake_comments: string | null }>(
     `SELECT to_char(ip.fecha_inicio,'YYYY-MM-DD') AS ini, to_char(ip.fecha_entrega,'YYYY-MM-DD') AS entrega,
-            ip.status_ext AS status, ip.n_items, ip.presupuesto, p.estado
+            ip.status_ext AS status, ip.n_items, ip.presupuesto, p.estado, p.deal_estado, ip.propuesta_generada,
+            p.id AS proyecto_id, p.nombre, p.cliente, p.millwork_total, p.stone_total, p.intake_comments
        FROM ing_proyectos ip LEFT JOIN proyectos p ON p.id = ip.proyecto_id
       WHERE ip.proyecto_ext = $1`, [proyectoExt])
-  const h = hdr[0] ?? { ini: null, entrega: null, status: null, n_items: null, presupuesto: null, estado: null }
+  const h = hdr[0] ?? { ini: null, entrega: null, status: null, n_items: null, presupuesto: null, estado: null, deal_estado: null, propuesta_generada: true, proyecto_id: null, nombre: null, cliente: null, millwork_total: null, stone_total: null, intake_comments: null }
 
   const tareas = await listTareas(runner, proyectoExt)
+  // Orden ESTABLE de la FILA: por orden_visual (el drag del scheduler) y, si falta,
+  // por id (orden de creación). NUNCA por fecha → cambiar una dependencia mueve la
+  // BARRA (fechas) pero NO la fila (pedido del scheduler 2026-11-23). `fila` se deriva
+  // de este orden, así que queda estable salvo que el scheduler reordene a mano.
+  tareas.sort((a, b) => (a.orden_visual ?? 1e9) - (b.orden_visual ?? 1e9) || a.id - b.id)
   const ids = tareas.map((t) => t.id)
   const { rows: deps } = ids.length
     ? await runner.query<AristaPlan>(
@@ -310,15 +384,65 @@ export async function getPlanProyecto(runner: QueryRunner, proyectoExt: string):
           WHERE tarea_id = ANY($1) AND depende_de_id = ANY($1)`, [ids])
     : { rows: [] as AristaPlan[] }
 
+  // Línea base ACTIVA (la más reciente del proyecto): inicio/fin congelados por tarea.
+  const { rows: baseRows } = ids.length
+    ? await runner.query<{ tarea_id: number; inicio: string | null; fin: string | null }>(
+        `SELECT bt.tarea_id, to_char(bt.inicio,'YYYY-MM-DD') AS inicio, to_char(bt.fin,'YYYY-MM-DD') AS fin
+           FROM ing_baseline_tareas bt
+          WHERE bt.baseline_id = (SELECT id FROM ing_baselines WHERE proyecto_ext = $1 ORDER BY created_at DESC LIMIT 1)
+            AND bt.tarea_id = ANY($2)`, [proyectoExt, ids])
+    : { rows: [] as { tarea_id: number; inicio: string | null; fin: string | null }[] }
+  const baseMap = new Map(baseRows.map((r) => [r.tarea_id, r]))
+
   // Los hechos reales de los módulos con dueño se leen ANTES del CPM: son pisos "no antes
   // de" (depósito confirmado por Finanzas, long leads ordenados en Compras…) que empujan.
   const deposito = await estadoDeposito(runner, proyectoExt)
   const compras = await estadoCompras(runner, proyectoExt)
+  const muestras = await estadoMuestras(runner, proyectoExt)
+  const instalacion = await estadoInstalacion(runner, proyectoExt)
   const depClave = new Map(tareas.map((t) => [t.id, t.tipo_clave]))
 
+  // Fila (número 1..N) y texto de predecesoras estilo MS Project, derivados del orden
+  // y de las aristas. Son columnas de solo lectura para la grilla; la fila alimenta el
+  // parser (el "5" = fila 5).
+  const filaPorId = new Map(tareas.map((t, i) => [t.id, i + 1]))
+  const predsPorTarea = new Map<number, { depende_de_id: number; tipo: ReturnType<typeof normalizarTipoDep>; lag: number }[]>()
+  for (const d of deps) {
+    if (!predsPorTarea.has(d.tarea_id)) predsPorTarea.set(d.tarea_id, [])
+    predsPorTarea.get(d.tarea_id)!.push({ depende_de_id: d.depende_de_id, tipo: normalizarTipoDep(d.tipo), lag: d.lag_dias })
+  }
+  const txtDe = (id: number) => formatearPredecesores(predsPorTarea.get(id) ?? [], filaPorId)
+  // Avance efectivo (0..1):
+  //  · 'hecha' = 100%, 'na' = s/d. material_proc = recibidos/total (Compras). installation
+  //    = instalados/total (Campo). long_leads = 100% si ya hay 1ª OC. Estos son AUTO (señal
+  //    real, no se tipean a mano) y mandan por sobre cualquier % manual.
+  //  · Diseño / resto: el Scheduler puede fijar un % MANUAL (avance_pct, 0..1) — se reúne con
+  //    los ingenieros y mide el progreso. Si lo cargó, manda ese (auto:false). Si no, binario:
+  //    0% hasta que el ingeniero marca la tarea 'hecha' (→ 100%). El 100% manual NO completa la
+  //    tarea: "hecha" sigue siendo la verdad del ingeniero (el estado es solo-lectura para el PM).
+  const avanceDe = (t: typeof tareas[number]): { pct: number | null; auto: boolean } => {
+    if (t.estado === 'na') return { pct: null, auto: true }
+    if (t.estado === 'hecha') return { pct: 1, auto: true }
+    const k = t.tipo_clave
+    if (k === 'material_proc' && compras.hay && compras.n_materiales > 0) return { pct: compras.pct_disponible, auto: true }
+    if (k === 'installation' && instalacion.hay && instalacion.total > 0) return { pct: instalacion.pct, auto: true }
+    if (k === 'long_leads' && compras.hay) return { pct: compras.fecha_primera_oc ? 1 : 0, auto: true }
+    if (t.avance_pct != null) return { pct: Math.max(0, Math.min(1, t.avance_pct)), auto: false }
+    return { pct: 0, auto: true }
+  }
+  const extra = (t: typeof tareas[number]) => {
+    const av = avanceDe(t)
+    return {
+      fila: filaPorId.get(t.id)!, predecesores_txt: txtDe(t.id),
+      baseline_inicio: baseMap.get(t.id)?.inicio ?? null, baseline_fin: baseMap.get(t.id)?.fin ?? null,
+      avance_pct: av.pct, avance_auto: av.auto,
+    }
+  }
+
   // Holgura: solo si el proyecto tiene inicio + entrega (ancla en ambas puntas).
-  let holgura: PlanProyecto['tareas'] = tareas.map((t) => ({ ...t, early_start: null, early_finish: null, late_finish: null, holgura_dias: null, critico: false }))
+  let holgura: PlanProyecto['tareas'] = tareas.map((t) => ({ ...t, early_start: null, early_finish: null, late_finish: null, holgura_dias: null, critico: false, ...extra(t), variance_dias: null }))
   let finProyectado: string | null = null, holguraProyecto = 0, enRiesgo = false
+  let errorCpm: string | null = null
   if (h.ini && h.entrega) {
     const feriados = await loadFeriados(runner)
     const cpmTareas: TareaCPM[] = tareas.map((t) => ({ id: t.id, dur: t.dur_dias, noAntesDe: pisoTarea(depClave.get(t.id) ?? null, deposito, compras, t.no_antes_de) }))
@@ -326,27 +450,40 @@ export async function getPlanProyecto(runner: QueryRunner, proyectoExt: string):
     // de material_deposit (fecha de apertura), no borrando la dependencia. La marca
     // ignorada_at se sigue devolviendo (abajo) para dibujar el gate abierto en la UI.
     const cpmAristas: AristaCPM[] = deps
-      .map((d) => ({ tareaId: d.tarea_id, dependeDeId: d.depende_de_id, lag: d.lag_dias, tipo: d.tipo === 'SS' ? 'SS' : 'FS' }))
+      .map((d) => ({ tareaId: d.tarea_id, dependeDeId: d.depende_de_id, lag: d.lag_dias, tipo: normalizarTipoDep(d.tipo) }))
     try {
       const r = calcularHolgura(cpmTareas, cpmAristas, h.ini, h.entrega, feriados)
       finProyectado = r.finProyectado; holguraProyecto = r.holguraProyecto; enRiesgo = r.enRiesgo
       holgura = tareas.map((t) => {
         const c = r.tareas.get(t.id)
+        const bFin = baseMap.get(t.id)?.fin ?? null
+        // Variación = fin calculado − fin de la línea base (días hábiles). >0 = atrasada vs plan congelado.
+        const variance = (bFin && c?.earlyFinish) ? businessDaysBetween(bFin, c.earlyFinish, feriados) : null
         return { ...t, early_start: c?.earlyStart ?? null, early_finish: c?.earlyFinish ?? null,
-          late_finish: c?.lateFinish ?? null, holgura_dias: c?.holguraDias ?? null, critico: c?.critico ?? false }
+          late_finish: c?.lateFinish ?? null, holgura_dias: c?.holguraDias ?? null, critico: c?.critico ?? false, ...extra(t), variance_dias: variance }
       })
-    } catch { /* ciclo en dependencias: se devuelve el plan sin holgura */ }
+    } catch (err) {
+      // Ciclo en dependencias: el CPM no puede recalcular. En vez de tragarlo en
+      // silencio (dejaba fechas viejas sin avisar), se loguea y se expone el aviso
+      // para que la UI lo muestre. Las validaciones pre-escritura hacen esto raro.
+      errorCpm = (err as Error)?.message ?? 'El plan tiene un ciclo de dependencias; las fechas no se recalculan hasta corregirlo.'
+      logger.error('CPM no recalculó (ciclo?)', { proyectoExt, err: (err as Error)?.message })
+      captureException(err, { tags: { area: 'ingenieria_cpm' }, extra: { proyectoExt } })
+    }
   }
 
-  const muestras = await estadoMuestras(runner, proyectoExt)
-  const instalacion = await estadoInstalacion(runner, proyectoExt)
-
   return {
-    proyecto_ext: proyectoExt, fecha_inicio: h.ini, fecha_entrega: h.entrega, status_ext: h.status,
-    proyecto_estado: h.estado,
+    proyecto_ext: proyectoExt, proyecto_id: h.proyecto_id, nombre: h.nombre, cliente: h.cliente,
+    millwork_total: h.millwork_total != null ? +h.millwork_total : null,
+    stone_total: h.stone_total != null ? +h.stone_total : null,
+    intake_comments: h.intake_comments,
+    fecha_inicio: h.ini, fecha_entrega: h.entrega, status_ext: h.status,
+    proyecto_estado: h.estado, deal_estado: h.deal_estado,
     n_items: h.n_items, presupuesto: h.presupuesto != null ? +h.presupuesto : null,
+    propuesta_generada: h.propuesta_generada,
     fin_proyectado: finProyectado, holgura_proyecto: holguraProyecto, en_riesgo: enRiesgo,
     deposito, muestras, compras, instalacion, tareas: holgura, aristas: deps,
+    error_cpm: errorCpm,
   }
 }
 
@@ -477,7 +614,7 @@ export async function recomputarYGuardar(runner: QueryRunner, proyectoExt: strin
   const clave = new Map(tareas.map((t) => [t.id, t.tipo_clave]))
   const feriados = await loadFeriados(runner)
   const cpmTareas: TareaCPM[] = tareas.map((t) => ({ id: t.id, dur: t.dur_dias, noAntesDe: pisoTarea(clave.get(t.id) ?? null, deposito, compras, t.no_antes_de) }))
-  const aristas: AristaCPM[] = deps.map((d) => ({ tareaId: d.tarea_id, dependeDeId: d.depende_de_id, lag: d.lag_dias, tipo: d.tipo === 'SS' ? 'SS' : 'FS' }))
+  const aristas: AristaCPM[] = deps.map((d) => ({ tareaId: d.tarea_id, dependeDeId: d.depende_de_id, lag: d.lag_dias, tipo: normalizarTipoDep(d.tipo) }))
   try {
     const r = calcularHolgura(cpmTareas, aristas, h.ini, h.entrega, feriados)
     for (const t of tareas) {
@@ -491,7 +628,13 @@ export async function recomputarYGuardar(runner: QueryRunner, proyectoExt: strin
     // al motor teórico del Life of a Deal. Es un cache derivado, refrescado en cada
     // recompute — nunca se edita solo.
     await proyectarJourney(runner, proyectoExt, tareas, r, h.entrega, feriados)
-  } catch { /* ciclo improbable: se deja como está */ }
+  } catch (err) {
+    // Ciclo improbable (las validaciones pre-escritura lo evitan): se deja el plan
+    // como está, pero NO en silencio — se loguea para detectar datos legados. No se
+    // relanza: los 15 llamadores (submittals/materiales/muestras…) no esperan excepción.
+    logger.error('recomputarYGuardar no recalculó (ciclo?)', { proyectoExt, err: (err as Error)?.message })
+    captureException(err, { tags: { area: 'ingenieria_cpm' }, extra: { proyectoExt, fase: 'recomputarYGuardar' } })
+  }
 }
 
 // Variantes de piedra que comparten milestone con su paso base (para plegar sus fechas).
@@ -629,7 +772,7 @@ async function proyectarJourney(
 export interface TareaInput {
   proyecto_ext?: string | null; nombre: string; asignado_nombre?: string | null
   allocation_pct?: number; dur_dias?: number; fecha_inicio?: string | null; fecha_fin?: string | null
-  estado?: string; comentario?: string | null
+  estado?: string; comentario?: string | null; avance_pct?: number | null
 }
 
 /** Normaliza el nombre del ingeniero: trim + reusa la forma canónica ya existente si
@@ -668,10 +811,12 @@ export async function actualizarTarea(runner: QueryRunner, id: number, t: TareaI
         fecha_inicio = $6, fecha_fin = $7,
         estado = COALESCE($8, estado),
         comentario = $9,
+        avance_pct = COALESCE($10, avance_pct),
         updated_at = NOW()
       WHERE id = $1`,
     [id, t.nombre ?? null, asignado, t.allocation_pct ?? null, t.dur_dias ?? null,
-     t.fecha_inicio ?? null, t.fecha_fin ?? null, t.estado ?? null, t.comentario ?? null])
+     t.fecha_inicio ?? null, t.fecha_fin ?? null, t.estado ?? null, t.comentario ?? null,
+     t.avance_pct ?? null])
   return (rowCount ?? 0) > 0
 }
 
@@ -838,47 +983,97 @@ export async function listReprogramaciones(runner: QueryRunner): Promise<Reprogr
  * secuencia — los días liberados se vuelven holgura (decisión de Chali).
  */
 export async function borrarTareaConReconexion(runner: QueryRunner, id: number): Promise<{ ok: boolean; reconectadas: number }> {
-  // sucesor de X depende de predecesor de X (evita self-loop y duplicados)
-  const { rowCount: rec } = await runner.query(
-    `INSERT INTO ing_tarea_deps (tarea_id, depende_de_id, tipo, lag_dias)
-       SELECT s.tarea_id, p.depende_de_id, 'FS', 0
-         FROM ing_tarea_deps s
-         JOIN ing_tarea_deps p ON p.tarea_id = $1
-        WHERE s.depende_de_id = $1 AND s.tarea_id <> p.depende_de_id
-     ON CONFLICT (tarea_id, depende_de_id) DO NOTHING`, [id])
+  // Decisión de Chali (2026-11-26): SIN reconexión automática. Se borra la tarea y sus
+  // aristas (cascade); los sucesores conservan sus OTRAS predecesoras pero NO se les
+  // inventa un puente a las predecesoras de la borrada (más limpio para armar a mano).
   const { rowCount } = await runner.query(`DELETE FROM ing_tareas WHERE id = $1`, [id]) // cascade borra sus aristas
-  return { ok: (rowCount ?? 0) > 0, reconectadas: rec ?? 0 }
+  return { ok: (rowCount ?? 0) > 0, reconectadas: 0 }
 }
 
 // ── Dependencias (aristas) editables ──
-/** ¿Agregar (tareaId depende de dependeDeId) crearía un ciclo? */
-async function crearíaCiclo(runner: QueryRunner, proyectoExt: string | null, tareaId: number, dependeDeId: number): Promise<boolean> {
-  if (tareaId === dependeDeId) return true
+/** Si agregar (tareaId depende de dependeDeId) cierra un ciclo, devuelve la RUTA
+ *  de ids (tareaId → … → dependeDeId) que ya existe; si no, null. El flujo de las
+ *  aristas es depende_de_id → tarea_id, así que hay ciclo si dependeDeId ya es
+ *  alcanzable desde tareaId. BFS con mapa de padres para reconstruir la ruta. */
+async function rutaDeCiclo(runner: QueryRunner, proyectoExt: string | null, tareaId: number, dependeDeId: number): Promise<number[] | null> {
+  if (tareaId === dependeDeId) return [tareaId]
   const { rows } = await runner.query<{ tarea_id: number; depende_de_id: number }>(
     `SELECT d.tarea_id, d.depende_de_id FROM ing_tarea_deps d
        JOIN ing_tareas t ON t.id = d.tarea_id
       WHERE t.proyecto_ext IS NOT DISTINCT FROM $1`, [proyectoExt])
-  // flujo: depende_de_id -> tarea_id. Ciclo si dependeDeId es alcanzable desde tareaId.
   const succ = new Map<number, number[]>()
   for (const r of rows) { if (!succ.has(r.depende_de_id)) succ.set(r.depende_de_id, []); succ.get(r.depende_de_id)!.push(r.tarea_id) }
-  const seen = new Set<number>([tareaId]); const stack = [tareaId]
-  while (stack.length) { const n = stack.pop()!; for (const s of succ.get(n) ?? []) { if (s === dependeDeId) return true; if (!seen.has(s)) { seen.add(s); stack.push(s) } } }
-  return false
+  const padre = new Map<number, number>()
+  const seen = new Set<number>([tareaId]); const q = [tareaId]
+  while (q.length) {
+    const n = q.shift()!
+    for (const s of succ.get(n) ?? []) {
+      if (seen.has(s)) continue
+      seen.add(s); padre.set(s, n)
+      if (s === dependeDeId) {
+        const ruta = [s]; let x = s
+        while (x !== tareaId) { x = padre.get(x)!; ruta.push(x) }
+        return ruta.reverse()   // tareaId → … → dependeDeId
+      }
+      q.push(s)
+    }
+  }
+  return null
 }
 
+/** Mapa id → nombre para las tareas pedidas (para mensajes de error legibles). */
+async function nombresDeTareas(runner: QueryRunner, ids: number[]): Promise<Map<number, string>> {
+  if (!ids.length) return new Map()
+  const { rows } = await runner.query<{ id: number; nombre: string }>(
+    `SELECT id, nombre FROM ing_tareas WHERE id = ANY($1)`, [ids])
+  return new Map(rows.map((r) => [r.id, r.nombre]))
+}
+
+const TIPOS_DEP_OK = new Set(['FS', 'SS', 'FF', 'SF'])
+
 export async function agregarDep(runner: QueryRunner, tareaId: number, dependeDeId: number, lag = 0, tipo = 'FS'): Promise<{ ok: boolean; error?: string }> {
+  // Tipo válido (los 4 de MS Project).
+  const tnorm = String(tipo ?? '').trim().toUpperCase()
+  if (!TIPOS_DEP_OK.has(tnorm)) return { ok: false, error: `tipo de dependencia inválido: "${tipo}" (usá FS, SS, FF o SF)` }
+  // Auto-dependencia (mensaje propio, antes del chequeo de ciclo).
+  if (tareaId === dependeDeId) return { ok: false, error: 'Una tarea no puede depender de sí misma.' }
+  // La tarea existe.
   const { rows } = await runner.query<{ proyecto_ext: string | null }>(`SELECT proyecto_ext FROM ing_tareas WHERE id = $1`, [tareaId])
   if (!rows[0]) return { ok: false, error: 'tarea no encontrada' }
-  if (await crearíaCiclo(runner, rows[0].proyecto_ext, tareaId, dependeDeId)) return { ok: false, error: 'esa dependencia crearía un ciclo' }
+  const proyectoExt = rows[0].proyecto_ext
+  // La predecesora existe y es del MISMO proyecto (evita dependencias "colgadas").
+  const { rows: dep } = await runner.query<{ proyecto_ext: string | null }>(`SELECT proyecto_ext FROM ing_tareas WHERE id = $1`, [dependeDeId])
+  if (!dep[0]) return { ok: false, error: 'la tarea predecesora no existe' }
+  if (dep[0].proyecto_ext !== proyectoExt) return { ok: false, error: 'la predecesora pertenece a otro proyecto' }
+  // Sin ciclos: si lo crea, mostrar la cadena con nombres.
+  const ruta = await rutaDeCiclo(runner, proyectoExt, tareaId, dependeDeId)
+  if (ruta) {
+    const nombres = await nombresDeTareas(runner, ruta)
+    const cadena = [...ruta, tareaId].map((id) => nombres.get(id) ?? `#${id}`).join(' → ')
+    return { ok: false, error: `Esa dependencia crearía un ciclo: ${cadena}.` }
+  }
   await runner.query(
     `INSERT INTO ing_tarea_deps (tarea_id, depende_de_id, tipo, lag_dias) VALUES ($1,$2,$3,$4)
      ON CONFLICT (tarea_id, depende_de_id) DO UPDATE SET tipo = EXCLUDED.tipo, lag_dias = EXCLUDED.lag_dias`,
-    [tareaId, dependeDeId, tipo, lag])
+    [tareaId, dependeDeId, tnorm, lag])
   return { ok: true }
 }
 
 export async function borrarDep(runner: QueryRunner, tareaId: number, dependeDeId: number): Promise<boolean> {
+  // Capturamos la fecha ACTUAL de la tarea antes de borrar, por si queda huérfana.
+  const { rows: [antes] } = await runner.query<{ fi: string | null; nad: string | null }>(
+    `SELECT to_char(fecha_inicio,'YYYY-MM-DD') AS fi, to_char(no_antes_de,'YYYY-MM-DD') AS nad
+       FROM ing_tareas WHERE id = $1`, [tareaId])
   const { rowCount } = await runner.query(`DELETE FROM ing_tarea_deps WHERE tarea_id = $1 AND depende_de_id = $2`, [tareaId, dependeDeId])
+  // Si al quitar el predecesor la tarea quedó SIN predecesoras activas y no estaba fijada,
+  // la fijamos en su fecha actual para que NO se vaya al inicio del proyecto (pedido del
+  // scheduler 2026-11-25). Así cambiar una dependencia mueve la BARRA solo si corresponde,
+  // no la manda al día cero. El scheduler puede liberar la fecha a mano si quiere.
+  if ((rowCount ?? 0) > 0 && antes?.fi && !antes.nad) {
+    const { rows: [c] } = await runner.query<{ n: string }>(
+      `SELECT count(*)::int AS n FROM ing_tarea_deps WHERE tarea_id = $1 AND ignorada_at IS NULL`, [tareaId])
+    if (Number(c?.n ?? 0) === 0) await runner.query(`UPDATE ing_tareas SET no_antes_de = $2::date WHERE id = $1`, [tareaId, antes.fi])
+  }
   return (rowCount ?? 0) > 0
 }
 
@@ -905,6 +1100,7 @@ export interface ReasignarPreview {
   ingeniero_actual: string | null; ingeniero_nuevo: string; disponible_desde: string
   fin_actual: string | null; fin_nuevo: string; entrega: string
   holgura_dias: number; entra: boolean; n_tareas: number
+  sin_fechas?: boolean   // true = borrador sin fechas aún: se asigna el ingeniero sin preview de fechas
 }
 
 /** Cambia el ingeniero PROPUESTO del proyecto: reasigna TODAS las tareas de rol
@@ -919,7 +1115,6 @@ export async function reasignarIngeniero(
     `SELECT to_char(fecha_inicio,'YYYY-MM-DD') AS ini, to_char(fecha_entrega,'YYYY-MM-DD') AS entrega
        FROM ing_proyectos WHERE proyecto_ext = $1`, [proyectoExt])
   const h = hdr[0]
-  if (!h?.ini || !h?.entrega) return { ...base, error: 'el proyecto no tiene plan' }
 
   const feriados = await loadFeriados(runner)
   const colas = await cargarColaIngenieros(runner, { excluirProyectoExt: proyectoExt })
@@ -939,6 +1134,22 @@ export async function reasignarIngeniero(
   for (const r of ingRows) if (r.asignado_nombre) freq.set(r.asignado_nombre, (freq.get(r.asignado_nombre) ?? 0) + 1)
   const ingeniero_actual = [...freq.entries()].sort((a, b) => b[1] - a[1])[0]?.[0] ?? null
 
+  // BORRADOR sin fechas todavía (proceso simplificado): se asigna el ingeniero y su piso
+  // de disponibilidad SIN preview de fechas (no hay ancla). Al "Proponer fechas", el CPM
+  // arrancará el bloque de ingeniería cuando ese ingeniero se libere.
+  if (!h?.ini || !h?.entrega) {
+    const preview: ReasignarPreview = { ...base, ok: true, sin_fechas: true, ingeniero_actual, disponible_desde: disponible, entrega: h?.entrega ?? '', entra: true, n_tareas: ingIds.size }
+    if (dryRun) return preview
+    // Solo ASIGNA el ingeniero (sin anclar fechas): no toca no_antes_de para que el
+    // Scheduler pueda mover las fechas libremente. Los pines los pone él donde quiera.
+    await runner.query(
+      `UPDATE ing_tareas t SET asignado_nombre = $2, no_antes_de = NULL, updated_at = NOW()
+         FROM ing_tarea_tipos tt
+        WHERE t.tipo_id = tt.id AND t.proyecto_ext = $1 AND tt.rol = ANY($3)`,
+      [proyectoExt, nuevoIng, rolesIng])
+    return preview
+  }
+
   // Preview: corre el CPM con el piso actual (antes) y con el piso del nuevo ingeniero (después).
   const tareas = await listTareas(runner, proyectoExt)
   const ids = tareas.map((t) => t.id)
@@ -947,7 +1158,7 @@ export async function reasignarIngeniero(
   const deposito = await estadoDeposito(runner, proyectoExt)
   const compras = await estadoCompras(runner, proyectoExt)
   const clave = new Map(tareas.map((t) => [t.id, t.tipo_clave]))
-  const aristas: AristaCPM[] = deps.map((d) => ({ tareaId: d.tarea_id, dependeDeId: d.depende_de_id, lag: d.lag_dias, tipo: d.tipo === 'SS' ? 'SS' : 'FS' }))
+  const aristas: AristaCPM[] = deps.map((d) => ({ tareaId: d.tarea_id, dependeDeId: d.depende_de_id, lag: d.lag_dias, tipo: normalizarTipoDep(d.tipo) }))
   const correr = (pisoNuevo: boolean): string => {
     const cpmTareas: TareaCPM[] = tareas.map((t) => ({
       id: t.id, dur: t.dur_dias,
@@ -990,7 +1201,7 @@ async function cpmConAristas(runner: QueryRunner, ext: string, aristas: Array<{ 
   const clave = new Map(tareas.map((t) => [t.id, t.tipo_clave]))
   const feriados = await loadFeriados(runner)
   const cpmTareas: TareaCPM[] = tareas.map((t) => ({ id: t.id, dur: t.dur_dias, noAntesDe: pisoTarea(clave.get(t.id) ?? null, deposito, compras, t.no_antes_de) }))
-  const cpmAristas: AristaCPM[] = aristas.map((a) => ({ tareaId: a.tarea_id, dependeDeId: a.depende_de_id, lag: a.lag_dias, tipo: a.tipo === 'SS' ? 'SS' : 'FS' }))
+  const cpmAristas: AristaCPM[] = aristas.map((a) => ({ tareaId: a.tarea_id, dependeDeId: a.depende_de_id, lag: a.lag_dias, tipo: normalizarTipoDep(a.tipo) }))
   try { return calcularHolgura(cpmTareas, cpmAristas, h.ini, h.entrega, feriados) } catch { return null }
 }
 
@@ -1043,6 +1254,88 @@ export async function aplicarCambiosDeps(
   }
   return { ok: true, dryRun, diffs, fin_antes: antes?.finProyectado ?? null, fin_despues: despues?.finProyectado ?? null,
     holgura: despues?.holguraProyecto ?? 0, en_riesgo: despues?.enRiesgo ?? false, inverso, explicacion }
+}
+
+export type SetPredecesoresResult =
+  | { ok: false; errores: ErrorPred[] }                                  // texto inválido (→ 422)
+  | (CambioDepsResult & { texto_normalizado: string })                   // preview/aplicado
+
+/** Reemplaza TODOS los predecesores de una tarea a partir del texto estilo MS Project
+ *  ("5FF+2d,3SS"): parsea, resuelve fila→id, calcula el diff contra las aristas actuales
+ *  y lo aplica con aplicarCambiosDeps (preview si dryRun). Las deps con candado abierto
+ *  (ignorada_at) NO se quitan aunque el texto las omita. */
+export async function setPredecesores(
+  runner: QueryRunner, tareaId: number, texto: string, dryRun: boolean,
+): Promise<SetPredecesoresResult> {
+  const { rows } = await runner.query<{ proyecto_ext: string | null }>(`SELECT proyecto_ext FROM ing_tareas WHERE id = $1`, [tareaId])
+  if (!rows[0]) return { ok: false, errores: [{ codigo: 'REF_INEXISTENTE', mensaje: 'La tarea no existe.' }] }
+  const ext = rows[0].proyecto_ext
+  if (!ext) return { ok: false, errores: [{ codigo: 'REF_INEXISTENTE', mensaje: 'La tarea no pertenece a un proyecto.' }] }
+
+  const parsed = parsearPredecesores(texto)
+  if (!parsed.ok) return { ok: false, errores: parsed.errores }
+
+  const tareas = await listTareas(runner, ext)
+  const ordenIds = tareas.map((t) => t.id)
+  const resolved = resolverPredecesores(parsed.items, ordenIds, tareaId)
+  if (!resolved.ok) return { ok: false, errores: resolved.errores }
+  const desired = resolved.aristas
+
+  const { rows: cur } = await runner.query<{ depende_de_id: number; tipo: string; lag_dias: number; ignorada_at: string | null }>(
+    `SELECT depende_de_id, tipo, lag_dias, to_char(ignorada_at,'YYYY-MM-DD') AS ignorada_at FROM ing_tarea_deps WHERE tarea_id = $1`, [tareaId])
+  const desByDep = new Map(desired.map((a) => [a.depende_de_id, a]))
+  const curByDep = new Map(cur.map((c) => [c.depende_de_id, c]))
+
+  // add = nuevas o con tipo/lag cambiado (agregarDep hace upsert). remove = las que el
+  // texto saca, pero NUNCA una con candado abierto (ignorada_at).
+  const add = desired
+    .filter((a) => { const c = curByDep.get(a.depende_de_id); return !c || c.tipo !== a.tipo || c.lag_dias !== a.lag })
+    .map((a) => ({ tarea_id: tareaId, depende_de_id: a.depende_de_id, tipo: a.tipo, lag_dias: a.lag }))
+  const remove = cur
+    .filter((c) => !desByDep.has(c.depende_de_id) && !c.ignorada_at)
+    .map((c) => ({ tarea_id: tareaId, depende_de_id: c.depende_de_id }))
+
+  const res = await aplicarCambiosDeps(runner, ext, remove, add, dryRun)
+  const filaPorId = new Map(ordenIds.map((id, i) => [id, i + 1]))
+  return { ...res, texto_normalizado: formatearPredecesores(desired, filaPorId) }
+}
+
+/** Congela una LÍNEA BASE del proyecto: una foto (inicio/fin/duración) de cada
+ *  tarea en este momento. Queda archivada (histórico); la más reciente es la activa
+ *  y alimenta la columna Variación. Se puede re-guardar cuando el scheduler quiera. */
+export async function guardarBaseline(
+  runner: QueryRunner, proyectoExt: string, userId: string | null, nota?: string | null,
+): Promise<{ ok: boolean; baseline_id: number; n: number }> {
+  const { rows: [b] } = await runner.query<{ id: number }>(
+    `INSERT INTO ing_baselines (proyecto_ext, nota, created_by) VALUES ($1, $2, $3) RETURNING id`,
+    [proyectoExt, nota ?? null, userId])
+  const { rowCount } = await runner.query(
+    `INSERT INTO ing_baseline_tareas (baseline_id, tarea_id, inicio, fin, dur_dias)
+       SELECT $1, id, fecha_inicio, fecha_fin, dur_dias FROM ing_tareas WHERE proyecto_ext = $2`,
+    [b.id, proyectoExt])
+  return { ok: true, baseline_id: b.id, n: rowCount ?? 0 }
+}
+
+/** Fija (o libera) una tarea a una fecha, estilo restricción de MS Project, usando el
+ *  piso `no_antes_de` del CPM. campo='inicio' → "no empieza antes de X" (SNET). campo='fin'
+ *  → piso = inicioDe(X, dur) para que "no termine antes de X" (FNET aproximado). fecha=null
+ *  libera la restricción. Si un predecesor empuja más tarde, manda el predecesor (correcto). */
+export async function fijarFechaTarea(
+  runner: QueryRunner, id: number, campo: 'inicio' | 'fin', fecha: string | null,
+): Promise<{ ok: boolean; error?: string }> {
+  const { rows } = await runner.query<{ proyecto_ext: string | null; dur_dias: number }>(
+    `SELECT proyecto_ext, dur_dias FROM ing_tareas WHERE id = $1`, [id])
+  if (!rows[0]) return { ok: false, error: 'tarea no encontrada' }
+  const ext = rows[0].proyecto_ext
+  let piso: string | null = fecha
+  if (fecha && campo === 'fin') {
+    const feriados = await loadFeriados(runner)
+    const dur = Math.max(0, Math.round(rows[0].dur_dias))
+    piso = dur <= 0 ? fecha : subBusinessDays(fecha, dur - 1, feriados)   // inicioDe(fin, dur)
+  }
+  await runner.query(`UPDATE ing_tareas SET no_antes_de = $2::date, updated_at = NOW() WHERE id = $1`, [id, piso])
+  if (ext) await recomputarYGuardar(runner, ext)
+  return { ok: true }
 }
 
 /** Mueve una tarea al slot (afterId = fila de arriba, beforeId = fila de abajo),
