@@ -65,6 +65,7 @@ import {
 import { muestrasModuleRouter } from '../modules/muestras'
 import { scheduleModuleRouter } from '../modules/schedule'
 import { ingenieriaModuleRouter } from '../modules/ingenieria'
+import { shippingSystemRouter } from '../modules/shipping/routes'
 import diagnosticRouter from './diagnostic'
 // teamsBotRouter se monta directamente en src/index.ts (antes de authenticate),
 // porque su autenticación la hace el Bot Framework SDK internamente.
@@ -280,6 +281,9 @@ router.use('/schedule', scheduleModuleRouter)
 
 // Plan de Ingeniería — schedule con recursos (réplica nativa del Master.Sched)
 router.use('/ingenieria', ingenieriaModuleRouter)
+
+// Control de carga (shipping): consulta de despachos + documento (llave SHIPPING_CONTROL)
+router.use('/shipping', shippingSystemRouter)
 
 // ─── Diagnóstico (solo ADMIN) ────────────────────────────────────────────────
 // GET /api/admin/storage-status: para debuggear el bug de imágenes 2026-06-08
