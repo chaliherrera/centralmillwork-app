@@ -78,6 +78,7 @@ router.post('/obra-avisos/:avisoId/visto',  SCHEDULE_WRITE, avisoVistoHandler)
 // lo maneja solo la sincronización de ítems (un "avance" suelto lo prendía y lo apagaba).
 const soloCheckin: import('express').RequestHandler = (req, _res, next) =>
   String(req.params.codigo) === 'I-04' ? next() : next(createError('Este endpoint es solo para el check-in de obra', 403))
-router.post('/proyecto/:id/hito/:codigo/archivo-field', SCHEDULE_FIELD, soloCheckin, uploadArchivo.single('archivo'), uploadArchivoHitoHandler)
+// Solo imágenes (15 MB): el check-in es una foto de obra, no un archivo cualquiera.
+router.post('/proyecto/:id/hito/:codigo/archivo-field', SCHEDULE_FIELD, soloCheckin, uploadFoto.single('archivo'), uploadArchivoHitoHandler)
 
 export default router

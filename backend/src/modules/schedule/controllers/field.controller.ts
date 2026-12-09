@@ -35,7 +35,8 @@ export const uploadFoto = multer({
   storage: multer.memoryStorage(),
   limits: { fileSize: 15 * 1024 * 1024 },
   fileFilter: (_req, file, cb) => {
-    if (file.mimetype.startsWith('image/')) cb(null, true)
+    // SVG fuera: puede llevar scripts y el link firmado se abriría como página.
+    if (file.mimetype.startsWith('image/') && file.mimetype !== 'image/svg+xml') cb(null, true)
     else cb(new Error('Solo se aceptan imágenes'))
   },
 })
