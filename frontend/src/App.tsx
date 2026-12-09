@@ -25,6 +25,7 @@ import Schedule from '@/pages/Schedule'
 import ScheduleProyecto from '@/pages/ScheduleProyecto'
 import Finanzas from '@/pages/Finanzas'
 import Logistica from '@/pages/Logistica'
+import LogisticaDespacho from '@/pages/LogisticaDespacho'
 import Field from '@/pages/Field'
 import KioskApp from '@/pages/kiosk/KioskApp'
 import ClientPortal from '@/pages/portal/ClientPortal'
@@ -168,6 +169,7 @@ export default function App() {
         <Route path="portal-console"   element={<PmRoute><PortalConsole /></PmRoute>} />
         <Route path="finanzas"         element={<FinanzasRoute><Finanzas /></FinanzasRoute>} />
         <Route path="logistica"        element={<LogisticaRoute><Logistica /></LogisticaRoute>} />
+        <Route path="logistica/despachos/:id" element={<LogisticaRoute><LogisticaDespacho /></LogisticaRoute>} />
         <Route path="field"            element={<FieldRoute><Field /></FieldRoute>} />
         <Route path="tareas"           element={<TareasRoute><Tareas /></TareasRoute>} />
         <Route path="usuarios"         element={<AdminRoute><Usuarios /></AdminRoute>} />

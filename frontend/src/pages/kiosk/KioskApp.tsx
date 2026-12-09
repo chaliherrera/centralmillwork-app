@@ -3,6 +3,9 @@ import { Loader2 } from 'lucide-react'
 import { KioskAuthProvider, useKioskAuth } from '@/context/KioskAuthContext'
 import KioskLogin from './KioskLogin'
 import KioskHome  from './KioskHome'
+import KioskShipping from './KioskShipping'
+import KioskDespacho from './KioskDespacho'
+import KioskShippingDocumento from './KioskShippingDocumento'
 
 function KioskRoutes() {
   const { personal, isLoading } = useKioskAuth()
@@ -19,6 +22,10 @@ function KioskRoutes() {
     <Routes>
       <Route index element={personal ? <Navigate to="home" replace /> : <KioskLogin />} />
       <Route path="home" element={personal ? <KioskHome /> : <Navigate to="/kiosk" replace />} />
+      {/* Control de carga (shipping) — el backend decide si está habilitado */}
+      <Route path="shipping" element={personal ? <KioskShipping /> : <Navigate to="/kiosk" replace />} />
+      <Route path="shipping/:id" element={personal ? <KioskDespacho /> : <Navigate to="/kiosk" replace />} />
+      <Route path="shipping/:id/documento" element={personal ? <KioskShippingDocumento /> : <Navigate to="/kiosk" replace />} />
       <Route path="*"    element={<Navigate to="/kiosk" replace />} />
     </Routes>
   )

@@ -6,6 +6,7 @@ import OtroTrabajo        from '@/components/kiosk/OtroTrabajo'
 import PausaCard          from '@/components/kiosk/PausaCard'
 import AsignacionesCard   from '@/components/kiosk/AsignacionesCard'
 import AsignacionesPanel  from '@/components/kiosk/AsignacionesPanel'
+import ShippingCard       from '@/components/kiosk/ShippingCard'
 // Nota: ResumenDia existe pero NO se renderiza en el kiosko — decisión de
 // diseño: el resumen del día (4 buckets de tiempo + segmentos + pausas) es
 // info útil para el SHOP_MANAGER, no para el operario. Mostrar al operario
@@ -56,6 +57,9 @@ export default function KioskHome() {
       {/* Contenido */}
       <main className="max-w-3xl mx-auto px-4 py-6 space-y-5">
         <ClockCard />
+
+        {/* Control de carga — solo para logística / estación shipping (llave SHIPPING_CONTROL) */}
+        <ShippingCard />
 
         {/* Asignaciones — pieza central del kiosko después de clockin.
             Full-width, con preview de la próxima tarea para que el operario
