@@ -5,18 +5,25 @@ import toast from 'react-hot-toast'
 import clsx from 'clsx'
 import {
   ArrowLeft, Plus, Check, CheckCircle2, Circle, Truck, Package, Loader2, Trash2,
-  RotateCcw, FileText, Lock, AlertTriangle, ChevronDown, Camera,
+  RotateCcw, FileText, Lock, AlertTriangle, ChevronDown, Camera, ClipboardCheck, PenLine,
 } from 'lucide-react'
 import { kioskShipping } from '@/services/kioskShipping'
 import { FotoBoton, FotoGrid } from '@/components/kiosk/shipping/Fotos'
-import type { ShippingDespacho, ShippingItem, ShippingPieza, ShippingFoto, ShippingDatosEnvio } from '@/types/shipping'
+import FirmaPad, { type FirmaPadHandle } from '@/components/kiosk/shipping/FirmaPad'
+import type { ShippingDespacho, ShippingItem, ShippingPaquete, ShippingFoto, ShippingDatosEnvio } from '@/types/shipping'
 
-// /kiosk/shipping/:id — carga de un despacho.
+// /kiosk/shipping/:id — un despacho, en tres pasos (como el formulario del taller):
+//   1. REGISTRO: ítem por ítem, sus paquetes (descripción, cantidad, QC, foto) → ✓ ítem
+//   2. CARGA:    se tilda cada paquete al subirlo al camión
+//   3. CIERRE:   Final Shipping Check, fotos del camión y la carga, datos, firma → cerrar
 // Layout adaptable:
-//   · iPhone / Duo cerrado (angosto): una columna; arriba una tira de ítems.
-//   · iPad / Duo abierto (≥768 px): ítems a la izquierda, trabajo a la derecha.
+//   · iPhone / Duo cerrado (angosto): una columna; arriba una tira de ítems y pasos.
+//   · iPad / Duo abierto (≥768 px): ítems y pasos a la izquierda, trabajo a la derecha.
 
-type Vista = { tipo: 'item'; id: number } | { tipo: 'nuevo' } | { tipo: 'camion' }
+type Vista = { tipo: 'item'; id: number } | { tipo: 'nuevo' } | { tipo: 'carga' } | { tipo: 'cierre' }
+
+/** "1" → "01", como el formulario. */
+const itemLabel = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
 
 export default function KioskDespacho() {
   const { id: idStr } = useParams()
@@ -41,13 +48,14 @@ export default function KioskDespacho() {
     return () => ro.disconnect()
   })
 
-  // Vista inicial: el primer ítem sin terminar; si no hay ítems, "nuevo"; si todos están, camión.
+  // Vista inicial según dónde quedó el despacho.
   useEffect(() => {
     if (!d || vista) return
     const abierto = d.items.find((i) => !i.completo)
     if (abierto) setVista({ tipo: 'item', id: abierto.id })
     else if (d.items.length === 0) setVista({ tipo: 'nuevo' })
-    else setVista({ tipo: 'camion' })
+    else if (!d.carga_completa) setVista({ tipo: 'carga' })
+    else setVista({ tipo: 'cierre' })
   }, [d, vista])
 
   // Si el ítem seleccionado se borró, volver a "nuevo".
@@ -71,6 +79,7 @@ export default function KioskDespacho() {
   if (d.estado === 'cerrado') return <Navigate to={`/kiosk/shipping/${d.id}/documento`} replace />
 
   const itemSel = vista?.tipo === 'item' ? d.items.find((i) => i.id === vista.id) ?? null : null
+  const r = d.resumen
 
   return (
     <div className="min-h-[100dvh] bg-gray-100 flex flex-col" style={{ '--hdr': `${altoHeader}px` } as React.CSSProperties}>
@@ -86,9 +95,9 @@ export default function KioskDespacho() {
           <div className="text-sm text-forest-200 truncate">{d.proyecto_nombre}</div>
         </div>
         <div className="hidden sm:flex items-center gap-3 text-xs text-forest-200 shrink-0">
-          <span><b className="text-white text-base">{d.resumen.items_completos}/{d.resumen.items}</b> ítems</span>
-          <span><b className="text-white text-base">{d.resumen.piezas}</b> filas</span>
-          <span><b className="text-white text-base">{d.resumen.fotos}</b> fotos</span>
+          <span><b className="text-white text-base">{r.items_completos}/{r.items}</b> ítems</span>
+          <span><b className="text-white text-base">{r.paquetes}</b> paquetes</span>
+          <span><b className="text-white text-base">{r.paquetes_cargados}/{r.paquetes}</b> cargados</span>
         </div>
       </header>
 
@@ -96,7 +105,7 @@ export default function KioskDespacho() {
         {/* Lista lateral (iPad / Duo abierto) */}
         <aside className="hidden md:flex md:flex-col w-60 lg:w-80 shrink-0 bg-white border-r border-gray-200 md:sticky md:top-[var(--hdr)] md:h-[calc(100dvh-var(--hdr))]">
           <div className="p-3 flex-1 overflow-y-auto space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 px-2 pt-1 pb-1">Ítems</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 px-2 pt-1 pb-1">1 · Registro de ítems</div>
             {d.items.map((it) => (
               <BotonItem key={it.id} it={it} activo={vista?.tipo === 'item' && vista.id === it.id} onClick={() => setVista({ tipo: 'item', id: it.id })} />
             ))}
@@ -108,12 +117,19 @@ export default function KioskDespacho() {
               <Plus size={18} /> Nuevo ítem
             </button>
           </div>
-          <div className="p-3 border-t border-gray-100">
-            <BotonCamion d={d} activo={vista?.tipo === 'camion'} onClick={() => setVista({ tipo: 'camion' })} />
+          <div className="p-3 border-t border-gray-100 space-y-2">
+            <BotonPaso
+              icono={<Truck size={22} />} titulo="2 · Carga" activo={vista?.tipo === 'carga'} listo={d.carga_completa}
+              detalle={`${r.paquetes_cargados}/${r.paquetes} paquetes en el camión`} onClick={() => setVista({ tipo: 'carga' })}
+            />
+            <BotonPaso
+              icono={<ClipboardCheck size={22} />} titulo="3 · Cierre" activo={vista?.tipo === 'cierre'} listo={d.puede_cerrar}
+              detalle={d.puede_cerrar ? 'Listo para cerrar' : `${d.faltan.length} pendiente(s)`} onClick={() => setVista({ tipo: 'cierre' })}
+            />
           </div>
         </aside>
 
-        {/* Tira de ítems (iPhone / Duo cerrado) */}
+        {/* Tira de ítems y pasos (iPhone / Duo cerrado) */}
         <div className="md:hidden bg-white border-b border-gray-200 sticky top-[var(--hdr)] z-20">
           <div className="flex gap-2 overflow-x-auto px-3 py-2.5 no-scrollbar">
             {d.items.map((it) => (
@@ -135,11 +151,18 @@ export default function KioskDespacho() {
               <Plus size={15} /> Ítem
             </button>
             <button
-              onClick={() => setVista({ tipo: 'camion' })}
+              onClick={() => setVista({ tipo: 'carga' })}
               className={clsx('shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-full border-2 text-sm font-semibold',
-                vista?.tipo === 'camion' ? 'border-gold-500 bg-gold-500 text-white' : 'border-gold-300 text-gold-700')}
+                vista?.tipo === 'carga' ? 'border-gold-500 bg-gold-500 text-white' : 'border-gold-300 text-gold-700')}
             >
-              <Truck size={15} /> Camión
+              <Truck size={15} /> Carga {r.paquetes_cargados}/{r.paquetes}
+            </button>
+            <button
+              onClick={() => setVista({ tipo: 'cierre' })}
+              className={clsx('shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-full border-2 text-sm font-semibold',
+                vista?.tipo === 'cierre' ? 'border-gold-500 bg-gold-500 text-white' : 'border-gold-300 text-gold-700')}
+            >
+              <ClipboardCheck size={15} /> Cierre
             </button>
           </div>
         </div>
@@ -147,7 +170,7 @@ export default function KioskDespacho() {
         <main className="flex-1 min-w-0 px-3 sm:px-5 lg:px-8 py-4 sm:py-6 pb-[max(1.5rem,env(safe-area-inset-bottom))]">
           <div className="max-w-3xl mx-auto">
             {vista?.tipo === 'nuevo' && (
-              <NuevoItem d={d} onCreado={async (itemId) => { await refrescar(); setVista({ tipo: 'item', id: itemId }) }} />
+              <NuevoItem d={d} onCreado={async (itemId) => { await refrescar(); setVista({ tipo: 'item', id: itemId }) }} onIrCarga={() => setVista({ tipo: 'carga' })} />
             )}
             {vista?.tipo === 'item' && itemSel && (
               <ItemEditor
@@ -155,13 +178,14 @@ export default function KioskDespacho() {
                 item={itemSel}
                 onCambio={refrescar}
                 onTerminado={async () => {
-                  const r = await qc.fetchQuery({ queryKey: key, queryFn: () => kioskShipping.despacho(id) })
-                  const sig = r.items.find((i) => !i.completo)
+                  const nuevo = await qc.fetchQuery({ queryKey: key, queryFn: () => kioskShipping.despacho(id) })
+                  const sig = nuevo.items.find((i) => !i.completo)
                   setVista(sig ? { tipo: 'item', id: sig.id } : { tipo: 'nuevo' })
                 }}
               />
             )}
-            {vista?.tipo === 'camion' && <CamionYCierre d={d} onCambio={refrescar} />}
+            {vista?.tipo === 'carga' && <PasoCarga d={d} onCambio={refrescar} onIrCierre={() => setVista({ tipo: 'cierre' })} />}
+            {vista?.tipo === 'cierre' && <PasoCierre d={d} onCambio={refrescar} />}
           </div>
         </main>
       </div>
@@ -172,6 +196,7 @@ export default function KioskDespacho() {
 // ─── Lista ───────────────────────────────────────────────────────────────────
 
 function BotonItem({ it, activo, onClick }: { it: ShippingItem; activo: boolean; onClick: () => void }) {
+  const pendientes = it.paquetes.filter((p) => !p.qc || p.fotos.length === 0).length
   return (
     <button
       onClick={onClick}
@@ -182,41 +207,44 @@ function BotonItem({ it, activo, onClick }: { it: ShippingItem; activo: boolean;
         ? <CheckCircle2 size={22} className="text-emerald-600 shrink-0" />
         : <Circle size={22} className="text-gray-300 shrink-0" />}
       <div className="min-w-0 flex-1">
-        <div className="font-semibold text-gray-900">Ítem {it.numero_item}</div>
+        <div className="font-semibold text-gray-900">Ítem {itemLabel(it.numero_item)}</div>
         <div className="text-xs text-gray-500 truncate">
-          {it.nombre_item ? `${it.nombre_item} · ` : ''}{it.piezas.length} fila{it.piezas.length === 1 ? '' : 's'}
-          {it.piezas_sin_foto > 0 && <span className="text-amber-600"> · {it.piezas_sin_foto} sin foto</span>}
+          {it.nombre_item ? `${it.nombre_item} · ` : ''}{it.paquetes.length} paquete{it.paquetes.length === 1 ? '' : 's'}
+          {!it.completo && pendientes > 0 && <span className="text-amber-600"> · {pendientes} sin QC/foto</span>}
         </div>
       </div>
     </button>
   )
 }
 
-function BotonCamion({ d, activo, onClick }: { d: ShippingDespacho; activo: boolean; onClick: () => void }) {
+function BotonPaso({ icono, titulo, detalle, activo, listo, onClick }: {
+  icono: React.ReactNode; titulo: string; detalle: string; activo: boolean; listo: boolean; onClick: () => void
+}) {
   return (
     <button
       onClick={onClick}
       className={clsx('w-full flex items-center gap-3 px-3 py-3 rounded-xl border-2 text-left transition',
         activo ? 'border-gold-500 bg-gold-50' : 'border-gray-200 hover:border-gold-400')}
     >
-      <Truck size={22} className={d.items_completos ? 'text-gold-600' : 'text-gray-400'} />
+      <span className={listo ? 'text-emerald-600' : 'text-gold-600'}>{listo ? <CheckCircle2 size={22} /> : icono}</span>
       <div className="min-w-0 flex-1">
-        <div className="font-semibold text-gray-900 text-sm">Camión, carga y cierre</div>
-        <div className="text-xs text-gray-500">{d.fotos_camion.length + d.fotos_carga.length} fotos · {d.puede_cerrar ? 'listo para cerrar' : `${d.faltan.length} pendiente(s)`}</div>
+        <div className="font-semibold text-gray-900 text-sm">{titulo}</div>
+        <div className="text-xs text-gray-500">{detalle}</div>
       </div>
     </button>
   )
 }
 
-// ─── Nuevo ítem ──────────────────────────────────────────────────────────────
+// ─── 1 · Nuevo ítem ──────────────────────────────────────────────────────────
 
-function NuevoItem({ d, onCreado }: { d: ShippingDespacho; onCreado: (itemId: number) => void }) {
+function NuevoItem({ d, onCreado, onIrCarga }: { d: ShippingDespacho; onCreado: (itemId: number) => void; onIrCarga: () => void }) {
   const [numero, setNumero] = useState('')
   const [nombre, setNombre] = useState('')
   const [opId, setOpId] = useState<number | null>(null)
   const [guardando, setGuardando] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
 
+  // Ítems que producción ya conoce (herencia E2E). Hoy el backend devuelve [] (llave apagada).
   const sugeridos = useQuery({
     queryKey: ['kiosk', 'shipping', 'sugeridos', d.proyecto_id],
     queryFn: () => kioskShipping.itemsSugeridos(d.proyecto_id),
@@ -225,11 +253,12 @@ function NuevoItem({ d, onCreado }: { d: ShippingDespacho; onCreado: (itemId: nu
   const pendientes = (sugeridos.data ?? []).filter((s) => !cargados.has(s.numero_item.toLowerCase()))
 
   const crear = async (num: string, nom: string | null, op: number | null) => {
+    if (guardando) return
     if (!num.trim()) { inputRef.current?.focus(); return }
     setGuardando(true)
     try {
-      const r = await kioskShipping.agregarItem(d.id, { numero_item: num.trim(), nombre_item: nom?.trim() || null, op_id: op })
-      onCreado(r.item_id)
+      const res = await kioskShipping.agregarItem(d.id, { numero_item: num.trim(), nombre_item: nom?.trim() || null, op_id: op })
+      onCreado(res.item_id)
     } catch { /* el interceptor muestra el error */ } finally { setGuardando(false) }
   }
 
@@ -238,10 +267,19 @@ function NuevoItem({ d, onCreado }: { d: ShippingDespacho; onCreado: (itemId: nu
       <div>
         <h1 className="text-xl font-bold text-gray-900">Nuevo ítem</h1>
         <p className="text-sm text-gray-500">
-          {d.items.length === 0 ? 'Empezá por el primer ítem que se carga.' : 'Seguí con el próximo ítem del proyecto.'}
-          {d.items.length > 0 && d.items_completos && ' Si ya cargaste todos, pasá a “Camión”.'}
+          {d.items.length === 0 ? 'Empezá por el primer ítem del envío.' : 'Seguí con el próximo ítem del envío.'}
         </p>
       </div>
+
+      {d.items.length > 0 && d.items_completos && (
+        <button onClick={onIrCarga} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-gold-50 border-2 border-gold-300 text-left active:scale-[0.99]">
+          <Truck className="text-gold-600" size={24} />
+          <div className="flex-1">
+            <div className="font-semibold text-gray-900">¿Ya registraste todos los ítems?</div>
+            <div className="text-sm text-gray-600">Pasá al paso 2: cargar el camión.</div>
+          </div>
+        </button>
+      )}
 
       <div className="bg-white rounded-2xl border-2 border-gray-200 p-4 sm:p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,180px)_1fr] gap-3">
@@ -253,10 +291,9 @@ function NuevoItem({ d, onCreado }: { d: ShippingDespacho; onCreado: (itemId: nu
               value={numero}
               onChange={(e) => { setNumero(e.target.value); setOpId(null) }}
               onKeyDown={(e) => { if (e.key === 'Enter') void crear(numero, nombre, opId) }}
-              inputMode="text"
               autoCapitalize="characters"
               autoCorrect="off"
-              placeholder="Ej: 10"
+              placeholder="Ej: 01"
               className="w-full px-4 py-4 rounded-2xl border-2 border-gray-200 text-2xl font-bold text-center tracking-wide focus:border-forest-500 focus:outline-none"
             />
           </div>
@@ -280,7 +317,6 @@ function NuevoItem({ d, onCreado }: { d: ShippingDespacho; onCreado: (itemId: nu
         </button>
       </div>
 
-      {/* Herencia E2E: ítems que producción ya conoce para este proyecto */}
       {pendientes.length > 0 && (
         <div>
           <div className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2 px-1">Ítems del proyecto en producción — tocá uno para empezarlo</div>
@@ -293,7 +329,7 @@ function NuevoItem({ d, onCreado }: { d: ShippingDespacho; onCreado: (itemId: nu
                 className="text-left p-3 rounded-xl bg-white border-2 border-gray-200 hover:border-forest-400 active:scale-[0.98] transition disabled:opacity-50"
               >
                 <div className="font-bold text-forest-700">Ítem {s.numero_item}</div>
-                <div className="text-xs text-gray-500 truncate">{s.nombre_item ?? (s.estacion_actual ? `en ${s.estacion_actual}` : s.status)}</div>
+                <div className="text-xs text-gray-500 truncate">{s.nombre_item ?? s.status}</div>
               </button>
             ))}
           </div>
@@ -303,76 +339,73 @@ function NuevoItem({ d, onCreado }: { d: ShippingDespacho; onCreado: (itemId: nu
   )
 }
 
-// ─── Editor de ítem ──────────────────────────────────────────────────────────
+// ─── 1 · Editor de ítem (paquetes) ───────────────────────────────────────────
 
 function ItemEditor({ item, onCambio, onTerminado }: { item: ShippingItem; onCambio: () => Promise<unknown>; onTerminado: () => void }) {
-  const [agregando, setAgregando] = useState(item.piezas.length === 0)
-  const [ultimaCreada, setUltimaCreada] = useState<number | null>(null)
+  const [agregando, setAgregando] = useState(item.paquetes.length === 0)
+  const [ultimo, setUltimo] = useState<number | null>(null)
   const [terminando, setTerminando] = useState(false)
 
   const terminar = async () => {
     setTerminando(true)
     try {
       await kioskShipping.completarItem(item.id, true)
-      toast.success(`Ítem ${item.numero_item} terminado`)
+      toast.success(`Ítem ${itemLabel(item.numero_item)} terminado: ${item.paquetes.length} paquete(s)`)
       await onCambio()
       onTerminado()
     } catch { /* toast del interceptor */ } finally { setTerminando(false) }
   }
   const reabrir = async () => {
+    if (item.paquetes_cargados > 0 && !confirm('Al reabrir, los paquetes de este ítem que ya estaban cargados se desmarcan y hay que volver a tildarlos en la carga. ¿Seguir?')) return
     await kioskShipping.completarItem(item.id, false).catch(() => null)
     await onCambio()
   }
   const borrarItem = async () => {
-    if (!confirm(`¿Borrar el ítem ${item.numero_item} con sus ${item.piezas.length} fila(s) y fotos?`)) return
+    if (!confirm(`¿Borrar el ítem ${item.numero_item} con sus ${item.paquetes.length} paquete(s) y fotos?`)) return
     await kioskShipping.eliminarItem(item.id).catch(() => null)
     await onCambio()
   }
+
+  const sinQc = item.paquetes_sin_qc
+  const sinFoto = item.paquetes_sin_foto
 
   return (
     <div className="space-y-4">
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold text-gray-900">Ítem {item.numero_item}</h1>
-          {item.nombre_item && <p className="text-gray-500">{item.nombre_item}</p>}
+          <h1 className="text-2xl font-bold text-gray-900">Ítem {itemLabel(item.numero_item)}</h1>
+          <p className="text-gray-500">{item.nombre_item ? `${item.nombre_item} · ` : ''}{item.paquetes.length} paquete{item.paquetes.length === 1 ? '' : 's'}</p>
         </div>
         {item.completo
           ? <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-sm font-semibold"><Lock size={14} /> Terminado</span>
           : <button onClick={borrarItem} className="p-2.5 rounded-xl text-gray-400 hover:text-red-600 hover:bg-red-50" aria-label="Borrar ítem"><Trash2 size={20} /></button>}
       </div>
 
-      {/* Encabezado de columnas en pantallas anchas */}
-      {item.piezas.length > 0 && (
-        <div className="hidden sm:grid grid-cols-[2.5rem_1fr_1fr_4rem] gap-3 px-4 text-[11px] font-semibold uppercase tracking-wider text-gray-400">
-          <span>#</span><span>Mueble</span><span>Pieza</span><span className="text-center">Cant.</span>
-        </div>
-      )}
-
       <div className="space-y-3">
-        {item.piezas.map((p, i) => (
-          <FilaPieza
+        {item.paquetes.map((p) => (
+          <FilaPaquete
             key={p.id}
-            n={i + 1}
             p={p}
-            bloqueada={item.completo}
-            destacar={p.id === ultimaCreada && p.fotos.length === 0}
+            bloqueado={item.completo}
+            mostrarTotal={item.completo}
+            destacar={p.id === ultimo}
             onCambio={onCambio}
           />
         ))}
       </div>
 
       {!item.completo && (agregando
-        ? <NuevaFila
+        ? <NuevoPaquete
             itemId={item.id}
-            sugerencia={item.piezas.at(-1)?.mueble ?? ''}
-            onCreada={async (pid) => { setUltimaCreada(pid); setAgregando(false); await onCambio() }}
-            onCancelar={item.piezas.length ? () => setAgregando(false) : undefined}
+            numero={item.paquetes.length + 1}
+            onCreado={async (pid) => { setUltimo(pid); setAgregando(false); await onCambio() }}
+            onCancelar={item.paquetes.length ? () => setAgregando(false) : undefined}
           />
         : <button
             onClick={() => setAgregando(true)}
             className="w-full py-4 rounded-2xl border-2 border-dashed border-forest-300 text-forest-700 font-semibold flex items-center justify-center gap-2 bg-white hover:bg-forest-50 active:scale-[0.99]"
           >
-            <Plus size={22} /> Agregar fila (mueble + pieza)
+            <Plus size={22} /> Agregar paquete {item.paquetes.length + 1}
           </button>)}
 
       {/* Barra de acción: ✓ terminar ítem */}
@@ -383,15 +416,17 @@ function ItemEditor({ item, onCambio, onTerminado }: { item: ShippingItem; onCam
           </button>
         ) : (
           <>
-            {!item.puede_completar && item.piezas.length > 0 && (
-              <p className="text-center text-sm text-amber-700 mb-2">Falta foto en {item.piezas_sin_foto} fila{item.piezas_sin_foto === 1 ? '' : 's'}.</p>
+            {item.paquetes.length > 0 && !item.puede_completar && (
+              <p className="text-center text-sm text-amber-700 mb-2">
+                Falta {[sinQc ? `QC en ${sinQc}` : '', sinFoto ? `foto en ${sinFoto}` : ''].filter(Boolean).join(' y ')} paquete(s).
+              </p>
             )}
             <button
               onClick={terminar}
               disabled={!item.puede_completar || terminando}
               className="w-full py-4 rounded-2xl bg-emerald-600 text-white font-bold text-lg flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] disabled:opacity-40 disabled:shadow-none"
             >
-              {terminando ? <Loader2 size={22} className="animate-spin" /> : <Check size={24} strokeWidth={3} />} Terminar ítem {item.numero_item}
+              {terminando ? <Loader2 size={22} className="animate-spin" /> : <Check size={24} strokeWidth={3} />} Terminar ítem {itemLabel(item.numero_item)}
             </button>
           </>
         )}
@@ -400,73 +435,88 @@ function ItemEditor({ item, onCambio, onTerminado }: { item: ShippingItem; onCam
   )
 }
 
-function FilaPieza({ n, p, bloqueada, destacar, onCambio }: { n: number; p: ShippingPieza; bloqueada: boolean; destacar: boolean; onCambio: () => Promise<unknown> }) {
+function FilaPaquete({ p, bloqueado, mostrarTotal, destacar, onCambio }: {
+  p: ShippingPaquete; bloqueado: boolean; mostrarTotal: boolean; destacar: boolean; onCambio: () => Promise<unknown>
+}) {
   const [subiendo, setSubiendo] = useState(false)
-  const [abierta, setAbierta] = useState(p.fotos.length === 0)
-  const ok = p.fotos.length > 0
+  const [cambiandoQc, setCambiandoQc] = useState(false)
+  const listo = p.qc && p.fotos.length > 0
+  const [abierta, setAbierta] = useState(!listo)
 
-  useEffect(() => { if (p.fotos.length === 0) setAbierta(true) }, [p.fotos.length])
+  useEffect(() => { if (!p.qc || p.fotos.length === 0) setAbierta(true) }, [p.qc, p.fotos.length])
 
   const subir = async (files: File[]) => {
     setSubiendo(true)
     let okCount = 0
     for (const f of files) {
-      try { await kioskShipping.fotoPieza(p.id, f); okCount++ } catch { /* toast */ }
+      try { await kioskShipping.fotoPaquete(p.id, f); okCount++ } catch { /* toast */ }
     }
     if (okCount) await onCambio()
     setSubiendo(false)
+  }
+  const toggleQc = async () => {
+    setCambiandoQc(true)
+    try { await kioskShipping.actualizarPaquete(p.id, { qc: !p.qc }); await onCambio() } catch { /* toast */ } finally { setCambiandoQc(false) }
   }
   const borrarFoto = async (f: ShippingFoto) => {
     if (!confirm('¿Borrar esta foto?')) return
     await kioskShipping.eliminarFoto(f.id).catch(() => null)
     await onCambio()
   }
-  const borrarFila = async () => {
-    if (!confirm(`¿Borrar la fila “${p.mueble} — ${p.pieza}”?`)) return
-    await kioskShipping.eliminarPieza(p.id).catch(() => null)
+  const borrar = async () => {
+    if (!confirm(`¿Borrar el paquete ${p.numero} (“${p.descripcion}”)? Los siguientes se renumeran.`)) return
+    await kioskShipping.eliminarPaquete(p.id).catch(() => null)
     await onCambio()
   }
 
   return (
-    <div className={clsx('bg-white rounded-2xl border-2 overflow-hidden', ok ? 'border-gray-200' : 'border-amber-300')}>
-      <button
-        type="button"
-        onClick={() => setAbierta((v) => !v)}
-        className="w-full text-left grid grid-cols-[2.5rem_1fr_auto] sm:grid-cols-[2.5rem_1fr_1fr_4rem_auto] gap-x-3 gap-y-0.5 items-center px-4 py-3"
-      >
-        <span className={clsx('w-8 h-8 rounded-full flex items-center justify-center text-sm font-bold',
-          ok ? 'bg-emerald-100 text-emerald-700' : 'bg-amber-100 text-amber-700')}>
-          {ok ? <Check size={16} strokeWidth={3} /> : n}
+    <div className={clsx('bg-white rounded-2xl border-2 overflow-hidden', listo ? 'border-gray-200' : 'border-amber-300', destacar && !listo && 'ring-4 ring-gold-300/50')}>
+      <button type="button" onClick={() => setAbierta((v) => !v)} className="w-full text-left flex items-center gap-3 px-4 py-3">
+        <span className={clsx('shrink-0 min-w-[3.25rem] h-12 px-2 rounded-xl flex flex-col items-center justify-center leading-none',
+          listo ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800')}>
+          <span className="text-[9px] font-semibold uppercase tracking-wide">Paq.</span>
+          <span className="text-lg font-bold tabular-nums">{p.numero}{mostrarTotal && <span className="text-xs font-semibold">/{p.total}</span>}</span>
         </span>
-        {/* En el teléfono mueble/pieza van apilados; en anchas, en columnas */}
-        <span className="min-w-0 sm:contents">
-          <span className="block font-semibold text-gray-900 truncate sm:whitespace-normal sm:break-words">{p.mueble}</span>
-          <span className="block text-gray-600 truncate sm:whitespace-normal sm:break-words sm:text-gray-900 sm:font-medium">{p.pieza}{p.cantidad > 1 && <span className="sm:hidden text-gray-400"> · ×{p.cantidad}</span>}</span>
-          <span className="hidden sm:block text-center font-semibold tabular-nums">{p.cantidad}</span>
+        <span className="min-w-0 flex-1">
+          <span className="block font-semibold text-gray-900 break-words">{p.descripcion}</span>
+          <span className="flex items-center gap-2 text-xs text-gray-500 mt-0.5">
+            <span>Cant. {p.cantidad}</span>
+            <span className={p.qc ? 'text-emerald-700' : 'text-amber-700'}>{p.qc ? '✓ QC' : 'sin QC'}</span>
+            <span className={clsx('inline-flex items-center gap-1', p.fotos.length ? 'text-emerald-700' : 'text-amber-700')}><Camera size={13} /> {p.fotos.length}</span>
+          </span>
         </span>
-        <span className="flex items-center gap-1.5 text-xs text-gray-500">
-          {p.fotos.length > 0 && <span className="inline-flex items-center gap-1 tabular-nums">{p.fotos.length} <Camera size={14} /></span>}
-          <ChevronDown size={18} className={clsx('transition', abierta && 'rotate-180')} />
-        </span>
+        <ChevronDown size={18} className={clsx('text-gray-400 transition shrink-0', abierta && 'rotate-180')} />
       </button>
 
       {abierta && (
         <div className="px-4 pb-4 space-y-3 border-t border-gray-100 pt-3">
           {p.notas && <p className="text-sm text-gray-600 italic">{p.notas}</p>}
-          {p.fotos.length === 0 && !bloqueada && (
-            <FotoBoton onFiles={subir} subiendo={subiendo} destacar={destacar} label="Tomar foto para cerrar la fila" />
+          {!bloqueado && (
+            <button
+              type="button"
+              onClick={toggleQc}
+              disabled={cambiandoQc}
+              className={clsx('w-full py-3.5 rounded-xl border-2 font-semibold flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60',
+                p.qc ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-gray-300 bg-white text-gray-700')}
+            >
+              {cambiandoQc ? <Loader2 size={18} className="animate-spin" /> : p.qc ? <CheckCircle2 size={20} /> : <Circle size={20} />}
+              {p.qc ? 'QC hecho' : 'Marcar QC hecho'}
+            </button>
+          )}
+          {p.fotos.length === 0 && !bloqueado && (
+            <FotoBoton onFiles={subir} subiendo={subiendo} destacar={destacar} label="Tomar foto del paquete" />
           )}
           {p.fotos.length > 0 && (
             <FotoGrid
               fotos={p.fotos}
-              onBorrar={bloqueada ? undefined : borrarFoto}
-              agregar={!bloqueada && <FotoBoton variante="tile" onFiles={subir} subiendo={subiendo} label="Otra foto" />}
+              onBorrar={bloqueado ? undefined : borrarFoto}
+              agregar={!bloqueado && <FotoBoton variante="tile" onFiles={subir} subiendo={subiendo} label="Otra foto" />}
             />
           )}
-          {!bloqueada && (
+          {!bloqueado && (
             <div className="flex justify-end">
-              <button onClick={borrarFila} className="text-sm text-gray-400 hover:text-red-600 inline-flex items-center gap-1 px-2 py-1.5">
-                <Trash2 size={15} /> Borrar fila
+              <button onClick={borrar} className="text-sm text-gray-400 hover:text-red-600 inline-flex items-center gap-1 px-2 py-1.5">
+                <Trash2 size={15} /> Borrar paquete
               </button>
             </div>
           )}
@@ -476,44 +526,34 @@ function FilaPieza({ n, p, bloqueada, destacar, onCambio }: { n: number; p: Ship
   )
 }
 
-function NuevaFila({ itemId, sugerencia, onCreada, onCancelar }: { itemId: number; sugerencia: string; onCreada: (piezaId: number) => void; onCancelar?: () => void }) {
-  const [mueble, setMueble] = useState(sugerencia)
-  const [pieza, setPieza] = useState('')
+function NuevoPaquete({ itemId, numero, onCreado, onCancelar }: { itemId: number; numero: number; onCreado: (paqueteId: number) => void; onCancelar?: () => void }) {
+  const [descripcion, setDescripcion] = useState('')
   const [cantidad, setCantidad] = useState(1)
   const [guardando, setGuardando] = useState(false)
-  const piezaRef = useRef<HTMLInputElement>(null)
-  const muebleRef = useRef<HTMLInputElement>(null)
+  const ref = useRef<HTMLTextAreaElement>(null)
 
-  useEffect(() => { (sugerencia ? piezaRef : muebleRef).current?.focus() }, [sugerencia])
+  useEffect(() => { ref.current?.focus() }, [])
 
   const guardar = async () => {
     if (guardando) return
-    if (!mueble.trim()) { muebleRef.current?.focus(); return }
-    if (!pieza.trim()) { piezaRef.current?.focus(); return }
+    if (!descripcion.trim()) { ref.current?.focus(); return }
     setGuardando(true)
     try {
-      const r = await kioskShipping.agregarPieza(itemId, { mueble: mueble.trim(), pieza: pieza.trim(), cantidad })
-      onCreada(r.pieza_id)
+      const res = await kioskShipping.agregarPaquete(itemId, { descripcion: descripcion.trim(), cantidad })
+      onCreado(res.paquete_id)
     } catch { /* toast */ } finally { setGuardando(false) }
   }
 
   return (
     <div className="bg-white rounded-2xl border-2 border-forest-400 p-4 space-y-3 shadow-sm">
-      <div className="text-sm font-semibold text-forest-700">Nueva fila</div>
-      <div className="grid grid-cols-1 sm:grid-cols-[1fr_1fr_7rem] gap-3">
+      <div className="text-sm font-semibold text-forest-700">Paquete {numero}</div>
+      <div className="grid grid-cols-1 sm:grid-cols-[1fr_8rem] gap-3">
         <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">Mueble</label>
-          <input ref={muebleRef} value={mueble} onChange={(e) => setMueble(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') piezaRef.current?.focus() }}
-            placeholder="Ej: Base cabinet B1" enterKeyHint="next"
-            className="w-full px-4 py-3.5 rounded-xl border-2 border-gray-200 text-lg focus:border-forest-500 focus:outline-none" />
-        </div>
-        <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">Pieza</label>
-          <input ref={piezaRef} value={pieza} onChange={(e) => setPieza(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') void guardar() }}
-            placeholder="Ej: Puerta izquierda" enterKeyHint="done"
-            className="w-full px-4 py-3.5 rounded-xl border-2 border-gray-200 text-lg focus:border-forest-500 focus:outline-none" />
+          <label className="block text-xs font-medium text-gray-500 mb-1">Descripción / contenido</label>
+          <textarea ref={ref} value={descripcion} rows={2} onChange={(e) => setDescripcion(e.target.value)}
+            onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void guardar() } }}
+            placeholder="Ej: Base cabinet B1 — 2 puertas + herrajes" enterKeyHint="done"
+            className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 text-lg focus:border-forest-500 focus:outline-none resize-none" />
         </div>
         <div>
           <label className="block text-xs font-medium text-gray-500 mb-1">Cantidad</label>
@@ -532,21 +572,91 @@ function NuevaFila({ itemId, sugerencia, onCreada, onCancelar }: { itemId: numbe
         )}
         <button onClick={guardar} disabled={guardando}
           className="flex-1 py-3.5 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50">
-          {guardando ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />} Agregar fila — después, la foto
+          {guardando ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />} Agregar — después QC y foto
         </button>
       </div>
     </div>
   )
 }
 
-// ─── Camión, carga y cierre ──────────────────────────────────────────────────
+// ─── 2 · Carga ───────────────────────────────────────────────────────────────
 
-function CamionYCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Promise<unknown> }) {
+function PasoCarga({ d, onCambio, onIrCierre }: { d: ShippingDespacho; onCambio: () => Promise<unknown>; onIrCierre: () => void }) {
+  const [enCurso, setEnCurso] = useState<number | null>(null)
+  const r = d.resumen
+  const pct = r.paquetes ? Math.round((r.paquetes_cargados / r.paquetes) * 100) : 0
+
+  const toggle = async (p: ShippingPaquete) => {
+    setEnCurso(p.id)
+    try { await kioskShipping.marcarCargado(p.id, !p.cargado); await onCambio() } catch { /* toast */ } finally { setEnCurso(null) }
+  }
+
+  return (
+    <div className="space-y-5">
+      <div>
+        <h1 className="text-2xl font-bold text-gray-900">Carga del camión</h1>
+        <p className="text-sm text-gray-500">Tocá cada paquete a medida que sube al camión.</p>
+      </div>
+
+      <div className="bg-white rounded-2xl border-2 border-gray-200 p-4">
+        <div className="flex items-baseline justify-between mb-2">
+          <span className="text-3xl font-bold text-forest-700 tabular-nums">{r.paquetes_cargados}<span className="text-lg text-gray-400">/{r.paquetes}</span></span>
+          <span className="text-sm text-gray-500">paquetes cargados</span>
+        </div>
+        <div className="h-3 rounded-full bg-gray-100 overflow-hidden">
+          <div className={clsx('h-full rounded-full transition-all', pct === 100 ? 'bg-emerald-500' : 'bg-gold-400')} style={{ width: `${pct}%` }} />
+        </div>
+      </div>
+
+      {d.items.length === 0 && <div className="text-sm text-gray-500">Todavía no hay ítems registrados.</div>}
+
+      {d.items.map((it) => (
+        <section key={it.id} className="space-y-2">
+          <div className="flex items-center gap-2 px-1">
+            <h2 className="font-bold text-gray-900">Ítem {itemLabel(it.numero_item)}</h2>
+            <span className="text-xs text-gray-500">{it.paquetes_cargados}/{it.paquetes.length}</span>
+            {!it.completo && <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">sin terminar el registro</span>}
+          </div>
+          <div className="bg-white rounded-2xl border-2 border-gray-200 divide-y divide-gray-100 overflow-hidden">
+            {it.paquetes.map((p) => (
+              <button
+                key={p.id}
+                disabled={!it.completo || enCurso === p.id}
+                onClick={() => toggle(p)}
+                className={clsx('w-full text-left flex items-center gap-3 px-4 py-3.5 transition active:bg-gray-50 disabled:opacity-50',
+                  p.cargado && 'bg-emerald-50/60')}
+              >
+                <span className={clsx('w-9 h-9 rounded-lg border-2 flex items-center justify-center shrink-0',
+                  p.cargado ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-gray-300 bg-white')}>
+                  {enCurso === p.id ? <Loader2 size={18} className="animate-spin text-gray-400" /> : p.cargado && <Check size={20} strokeWidth={3} />}
+                </span>
+                <span className="shrink-0 text-sm font-bold text-gray-700 tabular-nums w-14">{p.numero} de {p.total}</span>
+                <span className="min-w-0 flex-1 text-gray-900 break-words">{p.descripcion}</span>
+                <span className="text-xs text-gray-400 shrink-0">×{p.cantidad}</span>
+              </button>
+            ))}
+          </div>
+        </section>
+      ))}
+
+      {d.carga_completa && (
+        <button onClick={onIrCierre} className="w-full py-4 rounded-2xl bg-gold-500 text-white font-bold text-lg flex items-center justify-center gap-2 shadow-lg active:scale-[0.99]">
+          <ClipboardCheck size={22} /> Todo cargado — ir al cierre
+        </button>
+      )}
+    </div>
+  )
+}
+
+// ─── 3 · Cierre ──────────────────────────────────────────────────────────────
+
+function PasoCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Promise<unknown> }) {
   const nav = useNavigate()
+  const qc = useQueryClient()
   const [subiendo, setSubiendo] = useState<null | 'camion' | 'carga'>(null)
   const [cerrando, setCerrando] = useState(false)
+  const [checkEnCurso, setCheckEnCurso] = useState<string | null>(null)
   const datosRef = useRef<DatosEnvioHandle>(null)
-  const qc = useQueryClient()
 
   const subir = (tipo: 'camion' | 'carga') => async (files: File[]) => {
     setSubiendo(tipo)
@@ -560,6 +670,10 @@ function CamionYCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => P
     await kioskShipping.eliminarFoto(f.id).catch(() => null)
     await onCambio()
   }
+  const toggleCheck = async (clave: string) => {
+    setCheckEnCurso(clave)
+    try { await kioskShipping.marcarCheck(d.id, clave, !d.checklist[clave]); await onCambio() } catch { /* toast */ } finally { setCheckEnCurso(null) }
+  }
   const cerrar = async () => {
     if (!confirm(`Vas a CERRAR el despacho ${d.numero}. Después no se puede modificar. ¿Confirmás?`)) return
     setCerrando(true)
@@ -572,16 +686,50 @@ function CamionYCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => P
     } catch { /* toast */ } finally { setCerrando(false) }
   }
 
+  const checks = d.resumen.checks
+  const totalChecks = d.checklist_def.length
+
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Camión, carga y cierre</h1>
-        {!d.items_completos && (
+        <h1 className="text-2xl font-bold text-gray-900">Cierre del despacho</h1>
+        {!d.carga_completa && (
           <p className="mt-1 text-sm text-amber-700 flex items-center gap-1.5">
-            <AlertTriangle size={16} /> Primero terminá todos los ítems ({d.resumen.items_completos}/{d.resumen.items}).
+            <AlertTriangle size={16} /> Todavía faltan paquetes por cargar ({d.resumen.paquetes_cargados}/{d.resumen.paquetes}).
           </p>
         )}
       </div>
+
+      {/* Final Shipping Check */}
+      <section className={clsx('bg-white rounded-2xl border-2 p-4 sm:p-5 space-y-2', checks === totalChecks ? 'border-gray-200' : 'border-amber-200')}>
+        <div className="flex items-center gap-2 mb-1">
+          <ClipboardCheck size={20} className="text-gold-600" />
+          <h2 className="font-semibold text-gray-900 flex-1">Final Shipping Check</h2>
+          <span className={clsx('text-xs font-semibold px-2 py-1 rounded-full', checks === totalChecks ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')}>{checks}/{totalChecks}</span>
+        </div>
+        {d.checklist_def.map((c) => {
+          const on = d.checklist[c.clave] === true
+          return (
+            <button
+              key={c.clave}
+              type="button"
+              disabled={checkEnCurso === c.clave}
+              onClick={() => toggleCheck(c.clave)}
+              className={clsx('w-full text-left flex items-center gap-3 px-3 py-3 rounded-xl border-2 transition active:scale-[0.99]',
+                on ? 'border-emerald-300 bg-emerald-50/60' : 'border-gray-100 hover:border-gray-300')}
+            >
+              <span className={clsx('w-8 h-8 rounded-lg border-2 flex items-center justify-center shrink-0',
+                on ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-gray-300 bg-white')}>
+                {checkEnCurso === c.clave ? <Loader2 size={16} className="animate-spin text-gray-400" /> : on && <Check size={18} strokeWidth={3} />}
+              </span>
+              <span className="min-w-0">
+                <span className="block font-semibold text-gray-900 text-sm">{c.es}</span>
+                <span className="block text-xs text-gray-500 italic">{c.en}</span>
+              </span>
+            </button>
+          )
+        })}
+      </section>
 
       <SeccionFotos
         icono={<Truck size={20} className="text-gold-600" />}
@@ -589,7 +737,6 @@ function CamionYCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => P
         ayuda="De afuera: el camión entero y la patente visible."
         fotos={d.fotos_camion}
         subiendo={subiendo === 'camion'}
-        disabled={!d.items_completos}
         onFiles={subir('camion')}
         onBorrar={borrar}
       />
@@ -599,16 +746,17 @@ function CamionYCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => P
         ayuda="La carga acomodada y sujeta, desde la puerta y de cerca."
         fotos={d.fotos_carga}
         subiendo={subiendo === 'carga'}
-        disabled={!d.items_completos}
         onFiles={subir('carga')}
         onBorrar={borrar}
       />
 
       <DatosEnvio ref={datosRef} d={d} onCambio={onCambio} />
 
+      <SeccionFirma d={d} onCambio={onCambio} />
+
       <div className="bg-white rounded-2xl border-2 border-gray-200 p-4 sm:p-5 space-y-3">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
-          {[['Ítems', d.resumen.items], ['Filas', d.resumen.piezas], ['Unidades', d.resumen.unidades], ['Fotos', d.resumen.fotos]].map(([k, v]) => (
+          {[['Ítems', d.resumen.items], ['Paquetes', d.resumen.paquetes], ['Cargados', `${d.resumen.paquetes_cargados}/${d.resumen.paquetes}`], ['Fotos', d.resumen.fotos]].map(([k, v]) => (
             <div key={k} className="rounded-xl bg-gray-50 py-2">
               <div className="text-2xl font-bold text-forest-700 tabular-nums">{v}</div>
               <div className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold">{k}</div>
@@ -640,9 +788,9 @@ function CamionYCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => P
   )
 }
 
-function SeccionFotos({ icono, titulo, ayuda, fotos, subiendo, disabled, onFiles, onBorrar }: {
+function SeccionFotos({ icono, titulo, ayuda, fotos, subiendo, onFiles, onBorrar }: {
   icono: React.ReactNode; titulo: string; ayuda: string; fotos: ShippingFoto[]
-  subiendo: boolean; disabled: boolean; onFiles: (f: File[]) => void; onBorrar: (f: ShippingFoto) => void
+  subiendo: boolean; onFiles: (f: File[]) => void; onBorrar: (f: ShippingFoto) => void
 }) {
   return (
     <section className={clsx('bg-white rounded-2xl border-2 p-4 sm:p-5 space-y-3', fotos.length ? 'border-gray-200' : 'border-amber-200')}>
@@ -653,8 +801,69 @@ function SeccionFotos({ icono, titulo, ayuda, fotos, subiendo, disabled, onFiles
       </div>
       <p className="text-sm text-gray-500 -mt-1">{ayuda}</p>
       {fotos.length === 0
-        ? <FotoBoton onFiles={onFiles} subiendo={subiendo} disabled={disabled} />
-        : <FotoGrid fotos={fotos} onBorrar={onBorrar} agregar={<FotoBoton variante="tile" onFiles={onFiles} subiendo={subiendo} disabled={disabled} label="Otra foto" />} />}
+        ? <FotoBoton onFiles={onFiles} subiendo={subiendo} />
+        : <FotoGrid fotos={fotos} onBorrar={onBorrar} agregar={<FotoBoton variante="tile" onFiles={onFiles} subiendo={subiendo} label="Otra foto" />} />}
+    </section>
+  )
+}
+
+function SeccionFirma({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Promise<unknown> }) {
+  const pad = useRef<FirmaPadHandle>(null)
+  const [nombre, setNombre] = useState(d.firma_envio_nombre ?? '')
+  const [vacia, setVacia] = useState(true)
+  const [guardando, setGuardando] = useState(false)
+  const [rehacer, setRehacer] = useState(!d.firma_envio_url)
+
+  const guardar = async () => {
+    if (!nombre.trim()) { toast.error('Escribí el nombre de quien firma'); return }
+    const blob = await pad.current?.aBlob()
+    if (!blob || pad.current?.vacia()) { toast.error('Falta la firma'); return }
+    setGuardando(true)
+    try {
+      await kioskShipping.firmar(d.id, blob, nombre.trim())
+      await onCambio()
+      setRehacer(false)
+      toast.success('Firma guardada')
+    } catch { /* toast */ } finally { setGuardando(false) }
+  }
+
+  return (
+    <section className={clsx('bg-white rounded-2xl border-2 p-4 sm:p-5 space-y-3', d.firma_envio_url ? 'border-gray-200' : 'border-amber-200')}>
+      <div className="flex items-center gap-2">
+        <PenLine size={20} className="text-gold-600" />
+        <h2 className="font-semibold text-gray-900 flex-1">Firma de quien despacha</h2>
+      </div>
+      <p className="text-sm text-gray-500 -mt-1">Sender Final Verification — firma y nombre en imprenta.</p>
+      {!rehacer && d.firma_envio_url ? (
+        <div className="space-y-2">
+          <div className="rounded-xl border-2 border-gray-100 bg-gray-50 p-3 flex items-end gap-4 flex-wrap">
+            <img src={d.firma_envio_url} alt="Firma" className="h-20 w-auto bg-white rounded-lg" />
+            <div>
+              <div className="font-semibold text-gray-900">{d.firma_envio_nombre}</div>
+              {d.firmado_at && <div className="text-xs text-gray-500">{new Date(d.firmado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</div>}
+            </div>
+          </div>
+          <button onClick={() => setRehacer(true)} className="text-sm font-semibold text-forest-600 px-1 py-1.5">Volver a firmar</button>
+        </div>
+      ) : (
+        <div className="space-y-3">
+          <div>
+            <label className="block text-xs font-medium text-gray-500 mb-1">Nombre en imprenta</label>
+            <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre y apellido"
+              className="w-full px-3.5 py-3 rounded-xl border-2 border-gray-200 focus:border-forest-500 focus:outline-none" />
+          </div>
+          <FirmaPad ref={pad} onCambio={setVacia} />
+          <div className="flex gap-2">
+            {d.firma_envio_url && (
+              <button onClick={() => setRehacer(false)} className="px-5 py-3 rounded-xl border-2 border-gray-200 text-gray-600 font-semibold">Cancelar</button>
+            )}
+            <button onClick={guardar} disabled={guardando || vacia || !nombre.trim()}
+              className="flex-1 py-3 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-40">
+              {guardando && <Loader2 size={16} className="animate-spin" />} Guardar firma
+            </button>
+          </div>
+        </div>
+      )}
     </section>
   )
 }
@@ -663,11 +872,13 @@ interface DatosEnvioHandle { guardarPendiente: () => Promise<void> }
 
 const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio: () => Promise<unknown> }>(function DatosEnvio({ d, onCambio }, ref) {
   const inicial = useMemo<ShippingDatosEnvio>(() => ({
-    destino: d.destino, transportista: d.transportista ?? '', chofer: d.chofer ?? '',
-    patente: d.patente ?? '', precinto: d.precinto ?? '', bol: d.bol ?? '', notas: d.notas ?? '',
-  }), [d.destino, d.transportista, d.chofer, d.patente, d.precinto, d.bol, d.notas])
+    destino: d.destino, direccion_entrega: d.direccion_entrega ?? '', chofer: d.chofer ?? '',
+    chofer_telefono: d.chofer_telefono ?? '', preparado_por: d.preparado_por ?? '', cargado_por: d.cargado_por ?? '',
+    transportista: d.transportista ?? '', patente: d.patente ?? '', precinto: d.precinto ?? '', bol: d.bol ?? '', notas: d.notas ?? '',
+  }), [d.destino, d.direccion_entrega, d.chofer, d.chofer_telefono, d.preparado_por, d.cargado_por, d.transportista, d.patente, d.precinto, d.bol, d.notas])
   const [v, setV] = useState<ShippingDatosEnvio>(inicial)
   const [guardando, setGuardando] = useState(false)
+  const [masDatos, setMasDatos] = useState(Boolean(d.transportista || d.patente || d.precinto || d.bol))
   const sucio = JSON.stringify(v) !== JSON.stringify(inicial)
   // Solo se re-sincroniza con el servidor si no hay nada tipeado sin guardar
   // (sacar una foto refresca el despacho y no debe borrar lo escrito).
@@ -685,17 +896,25 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
   }
   // Al cerrar el despacho se guarda primero lo pendiente (si falla, no se cierra).
   useImperativeHandle(ref, () => ({ guardarPendiente: async () => { if (sucio) await guardar(false) } }))
-  const campo = (k: keyof ShippingDatosEnvio, label: string, ph: string) => (
+
+  const campo = (k: keyof ShippingDatosEnvio, label: string, ph: string, extra?: { inputMode?: 'tel'; requerido?: boolean }) => (
     <div>
-      <label className="block text-xs font-medium text-gray-500 mb-1">{label}</label>
-      <input value={(v[k] as string) ?? ''} onChange={(e) => setV({ ...v, [k]: e.target.value })} placeholder={ph}
+      <label className="block text-xs font-medium text-gray-500 mb-1">{label}{extra?.requerido && <span className="text-amber-600"> *</span>}</label>
+      <input value={(v[k] as string) ?? ''} onChange={(e) => setV({ ...v, [k]: e.target.value })} placeholder={ph} inputMode={extra?.inputMode}
         className="w-full px-3.5 py-3 rounded-xl border-2 border-gray-200 focus:border-forest-500 focus:outline-none" />
     </div>
   )
 
   return (
     <section className="bg-white rounded-2xl border-2 border-gray-200 p-4 sm:p-5 space-y-3">
-      <h2 className="font-semibold text-gray-900">Datos del envío <span className="text-gray-400 font-normal text-sm">(opcional)</span></h2>
+      <h2 className="font-semibold text-gray-900">Datos del envío</h2>
+      {campo('direccion_entrega', 'Dirección de la obra', 'Ej: 110 Lexington Ave, San Antonio, TX 78205')}
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        {campo('chofer', 'Chofer', 'Nombre', { requerido: true })}
+        {campo('chofer_telefono', 'Teléfono del chofer', 'Ej: 214 555 0123', { inputMode: 'tel' })}
+        {campo('preparado_por', 'Preparado por (Prepared By)', 'Nombre')}
+        {campo('cargado_por', 'Cargado por (Loaded By)', 'Nombre')}
+      </div>
       <div>
         <label className="block text-xs font-medium text-gray-500 mb-1">Destino</label>
         <div className="grid grid-cols-2 gap-2">
@@ -707,13 +926,17 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
           ))}
         </div>
       </div>
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-        {campo('transportista', 'Transportista', 'Empresa')}
-        {campo('chofer', 'Chofer', 'Nombre')}
-        {campo('patente', 'Patente', 'Placa del camión')}
-        {campo('precinto', 'Precinto', 'N° de sello')}
-        {campo('bol', 'BOL', 'N° de BOL')}
-      </div>
+      <button type="button" onClick={() => setMasDatos((x) => !x)} className="text-sm font-semibold text-forest-600 py-1">
+        {masDatos ? 'Ocultar otros datos' : 'Otros datos (transportista, patente, precinto, BOL)'}
+      </button>
+      {masDatos && (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          {campo('transportista', 'Transportista', 'Empresa')}
+          {campo('patente', 'Patente', 'Placa del camión')}
+          {campo('precinto', 'Precinto', 'N° de sello')}
+          {campo('bol', 'BOL', 'N° de BOL')}
+        </div>
+      )}
       <div>
         <label className="block text-xs font-medium text-gray-500 mb-1">Notas</label>
         <textarea value={v.notas ?? ''} onChange={(e) => setV({ ...v, notas: e.target.value })} rows={2}

@@ -96,12 +96,29 @@ export const kioskShipping = {
   completarItem: (itemId: number, completo = true) =>
     kioskApi.post(`/shipping/items/${itemId}/completar`, { completo }),
 
-  agregarPieza: (itemId: number, body: { mueble: string; pieza: string; cantidad?: number; notas?: string }) =>
-    kioskApi.post<{ pieza_id: number }>(`/shipping/items/${itemId}/piezas`, body).then((r) => r.data),
+  agregarPaquete: (itemId: number, body: { descripcion: string; cantidad?: number; notas?: string }) =>
+    kioskApi.post<{ paquete_id: number }>(`/shipping/items/${itemId}/paquetes`, body).then((r) => r.data),
 
-  eliminarPieza: (piezaId: number) => kioskApi.delete(`/shipping/piezas/${piezaId}`),
+  actualizarPaquete: (paqueteId: number, cambios: { qc?: boolean; descripcion?: string; cantidad?: number }) =>
+    kioskApi.patch(`/shipping/paquetes/${paqueteId}`, cambios),
 
-  fotoPieza: (piezaId: number, file: File) => subir(`/shipping/piezas/${piezaId}/fotos`, file),
+  marcarCargado: (paqueteId: number, cargado: boolean) =>
+    kioskApi.post(`/shipping/paquetes/${paqueteId}/cargado`, { cargado }),
+
+  eliminarPaquete: (paqueteId: number) => kioskApi.delete(`/shipping/paquetes/${paqueteId}`),
+
+  fotoPaquete: (paqueteId: number, file: File) => subir(`/shipping/paquetes/${paqueteId}/fotos`, file),
+
+  marcarCheck: (id: number, clave: string, valor: boolean) =>
+    kioskApi.post(`/shipping/despachos/${id}/checklist`, { clave, valor }),
+
+  /** Firma de quien despacha: PNG del lienzo + nombre en imprenta. */
+  firmar: (id: number, firma: Blob, nombre: string) => {
+    const form = new FormData()
+    form.append('foto', new File([firma], 'firma.png', { type: 'image/png' }))
+    form.append('nombre', nombre)
+    return kioskApi.post(`/shipping/despachos/${id}/firma`, form, { headers: { 'Content-Type': 'multipart/form-data' } })
+  },
 
   fotoGeneral: (id: number, tipo: 'camion' | 'carga', file: File) =>
     subir(`/shipping/despachos/${id}/fotos`, file, { tipo }),

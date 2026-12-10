@@ -48,7 +48,7 @@ export default function DespachosCarga() {
                 <span className="text-stone-400 font-mono text-xs ml-2">{d.numero}</span>
               </div>
               <div className="text-xs text-stone-500 truncate">
-                {d.proyecto_nombre} · {d.items_completos}/{d.items} ítems · {d.piezas} filas · {d.fotos} fotos
+                {d.proyecto_nombre} · {d.items_completos}/{d.items} ítems · {d.paquetes} paquetes · {d.paquetes_cargados}/{d.paquetes} cargados · {d.fotos} fotos
                 {d.creado_por && <> · {d.creado_por}</>}
               </div>
             </div>

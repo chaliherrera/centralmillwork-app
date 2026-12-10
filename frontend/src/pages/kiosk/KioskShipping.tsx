@@ -148,7 +148,7 @@ function FilaDespacho({ d, onClick }: { d: ShippingDespachoResumen; onClick: () 
         </div>
         <div className="text-sm text-gray-800 truncate">{d.proyecto_nombre}</div>
         <div className="text-xs text-gray-500 mt-0.5">
-          {d.items_completos}/{d.items} ítems · {d.piezas} filas · {d.fotos} fotos
+          {d.items_completos}/{d.items} ítems · {d.paquetes} paquetes · {d.paquetes_cargados}/{d.paquetes} cargados · {d.fotos} fotos
           {' · '}{new Date(cerrado && d.cerrado_at ? d.cerrado_at : d.created_at).toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })}
         </div>
       </div>
