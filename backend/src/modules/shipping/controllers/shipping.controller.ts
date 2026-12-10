@@ -18,9 +18,10 @@ import { supabase, supabaseEnabled, OBRA_BUCKET, OBRA_PREFIX, asegurarBucketObra
 import { logger } from '../../../utils/logger'
 import {
   buscarProyectos, itemsSugeridos, listDespachos, getDespacho,
-  crearDespacho, actualizarDatos, agregarItem, eliminarItem, setItemCompleto,
-  agregarPieza, eliminarPieza, agregarFotoPieza, agregarFotoGeneral, eliminarFoto, cerrarDespacho,
-  contextoFotoPieza, contextoFotoGeneral, TIPOS_FOTO_GENERAL, DESTINOS, fechaTaller,
+  crearDespacho, actualizarDatos, marcarCheck, agregarItem, eliminarItem, setItemCompleto,
+  agregarPaquete, actualizarPaquete, marcarCargado, eliminarPaquete,
+  agregarFotoPaquete, agregarFotoGeneral, eliminarFoto, guardarFirma, cerrarDespacho,
+  contextoFotoPaquete, contextoDespacho, TIPOS_FOTO_GENERAL, DESTINOS, CLAVES_CHECKLIST, fechaTaller,
 } from '../domain/despachos'
 import { renderReporteDespacho } from '../domain/reporte'
 
@@ -150,20 +151,26 @@ const optTxt = (max: number) => z.string().trim().max(max).nullable().optional()
 const crearSchema = z.object({ proyecto_id: z.coerce.number().int().positive() })
 const datosSchema = z.object({
   destino: z.enum(DESTINOS).nullable().optional(),
-  transportista: optTxt(120), chofer: optTxt(120), patente: optTxt(30),
-  precinto: optTxt(60), bol: optTxt(60), notas: optTxt(2000),
+  direccion_entrega: optTxt(300), chofer: optTxt(120), chofer_telefono: optTxt(40),
+  transportista: optTxt(120), patente: optTxt(30), precinto: optTxt(60), bol: optTxt(60),
+  preparado_por: optTxt(120), cargado_por: optTxt(120), notas: optTxt(2000),
 }).strict()
+const checkSchema = z.object({ clave: z.string(), valor: z.boolean() })
 const itemSchema = z.object({
   numero_item: txt(40).min(1, 'Falta el número de ítem'),
   nombre_item: optTxt(200),
   op_id: z.coerce.number().int().positive().nullable().optional(),
 })
-const piezaSchema = z.object({
-  mueble: txt(200).min(1, 'Falta el mueble'),
-  pieza: txt(200).min(1, 'Falta la pieza'),
+const paqueteSchema = z.object({
+  descripcion: txt(500).min(1, 'Falta la descripción del paquete'),
   cantidad: z.coerce.number().int().min(1).max(9999).optional(),
   notas: optTxt(500),
 })
+const paqueteCambiosSchema = z.object({
+  qc: z.boolean().optional(),
+  descripcion: txt(500).optional(),
+  cantidad: z.coerce.number().int().min(1).max(9999).optional(),
+}).strict()
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body)
@@ -220,6 +227,16 @@ export async function kioskActualizarDatos(req: Request, res: Response, next: Ne
   } catch (e) { next(e) }
 }
 
+export async function kioskMarcarCheck(req: Request, res: Response, next: NextFunction) {
+  try {
+    const id = intParam(req, 'id')
+    const { clave, valor } = parse(checkSchema, req.body)
+    if (!CLAVES_CHECKLIST.includes(clave)) throw createError('Control desconocido', 400)
+    await tx((c) => marcarCheck(c, id, clave, valor))
+    res.json({ ok: true })
+  } catch (e) { next(e) }
+}
+
 export async function kioskAgregarItem(req: Request, res: Response, next: NextFunction) {
   try {
     const id = intParam(req, 'id')
@@ -245,30 +262,46 @@ export async function kioskCompletarItem(req: Request, res: Response, next: Next
   } catch (e) { next(e) }
 }
 
-export async function kioskAgregarPieza(req: Request, res: Response, next: NextFunction) {
+export async function kioskAgregarPaquete(req: Request, res: Response, next: NextFunction) {
   try {
-    const b = parse(piezaSchema, req.body)
-    const piezaId = await tx((c) => agregarPieza(c, intParam(req, 'itemId'), { ...b, personalId: personal(req) }))
-    res.status(201).json({ pieza_id: piezaId })
+    const b = parse(paqueteSchema, req.body)
+    const paqueteId = await tx((c) => agregarPaquete(c, intParam(req, 'itemId'), { ...b, personalId: personal(req) }))
+    res.status(201).json({ paquete_id: paqueteId })
   } catch (e) { next(e) }
 }
 
-export async function kioskEliminarPieza(req: Request, res: Response, next: NextFunction) {
+export async function kioskActualizarPaquete(req: Request, res: Response, next: NextFunction) {
   try {
-    const archivos = await tx((c) => eliminarPieza(c, intParam(req, 'piezaId')))
+    const cambios = parse(paqueteCambiosSchema, req.body)
+    await tx((c) => actualizarPaquete(c, intParam(req, 'paqueteId'), cambios))
+    res.json({ ok: true })
+  } catch (e) { next(e) }
+}
+
+export async function kioskMarcarCargado(req: Request, res: Response, next: NextFunction) {
+  try {
+    const cargado = req.body?.cargado !== false
+    await tx((c) => marcarCargado(c, intParam(req, 'paqueteId'), cargado, personal(req)))
+    res.json({ ok: true })
+  } catch (e) { next(e) }
+}
+
+export async function kioskEliminarPaquete(req: Request, res: Response, next: NextFunction) {
+  try {
+    const archivos = await tx((c) => eliminarPaquete(c, intParam(req, 'paqueteId')))
     await borrarArchivos(archivos)
     res.json({ ok: true })
   } catch (e) { next(e) }
 }
 
-export async function kioskFotoPieza(req: Request, res: Response, next: NextFunction) {
+export async function kioskFotoPaquete(req: Request, res: Response, next: NextFunction) {
   let subida: string | null = null
   try {
-    const piezaId = intParam(req, 'piezaId')
-    const ctx = await contextoFotoPieza(piezaId)          // valida antes de subir
+    const paqueteId = intParam(req, 'paqueteId')
+    const ctx = await contextoFotoPaquete(paqueteId)      // valida antes de subir
     const fecha = fechaTaller()
     subida = await subirFoto(req.file, ctx.proyecto_codigo, `item-${ctx.numero_item}`, fecha)
-    const r = await tx((c) => agregarFotoPieza(c, piezaId, {
+    const r = await tx((c) => agregarFotoPaquete(c, paqueteId, {
       filename: subida!, fecha, mimeType: req.file?.mimetype, sizeBytes: req.file?.size, clientId: clientId(req), personalId: personal(req),
     }))
     if (r.duplicada) { await borrarArchivos([subida]) }   // reintento: ya estaba guardada
@@ -285,7 +318,7 @@ export async function kioskFotoGeneral(req: Request, res: Response, next: NextFu
     const id = intParam(req, 'id')
     const tipo = String(req.body?.tipo ?? '')
     if (!(TIPOS_FOTO_GENERAL as readonly string[]).includes(tipo)) throw createError('Tipo de foto inválido', 400)
-    const ctx = await contextoFotoGeneral(id)
+    const ctx = await contextoDespacho(id)
     const fecha = fechaTaller()
     subida = await subirFoto(req.file, ctx.proyecto_codigo, tipo, fecha)
     const r = await tx((c) => agregarFotoGeneral(c, id, tipo as 'camion' | 'carga', {
@@ -305,6 +338,24 @@ export async function kioskEliminarFoto(req: Request, res: Response, next: NextF
     await borrarArchivos([archivo])
     res.json({ ok: true })
   } catch (e) { next(e) }
+}
+
+// POST /despachos/:id/firma — imagen de la firma (PNG del lienzo) + nombre en imprenta.
+export async function kioskFirma(req: Request, res: Response, next: NextFunction) {
+  let subida: string | null = null
+  try {
+    const id = intParam(req, 'id')
+    const nombre = String(req.body?.nombre ?? '').trim().slice(0, 120)
+    if (!nombre) throw createError('Falta el nombre de quien firma', 400)
+    const ctx = await contextoDespacho(id)
+    subida = await subirFoto(req.file, ctx.proyecto_codigo, 'firma', fechaTaller())
+    const anterior = await tx((c) => guardarFirma(c, id, subida!, nombre))
+    if (anterior) await borrarArchivos([anterior])
+    res.json({ ok: true })
+  } catch (e) {
+    if (subida) await borrarArchivos([subida])
+    next(e)
+  }
 }
 
 export async function kioskCerrarDespacho(req: Request, res: Response, next: NextFunction) {

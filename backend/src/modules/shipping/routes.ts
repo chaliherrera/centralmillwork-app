@@ -6,8 +6,9 @@ import { requireRole } from '../../middleware/auth'
 import {
   requireShippingFlag, requireKioskShipping, uploadFotoShipping,
   kioskHabilitado, kioskBuscarProyectos, kioskItemsSugeridos, kioskListDespachos, getDespachoHandler,
-  kioskCrearDespacho, kioskActualizarDatos, kioskAgregarItem, kioskEliminarItem, kioskCompletarItem,
-  kioskAgregarPieza, kioskEliminarPieza, kioskFotoPieza, kioskFotoGeneral, kioskEliminarFoto,
+  kioskCrearDespacho, kioskActualizarDatos, kioskMarcarCheck, kioskAgregarItem, kioskEliminarItem, kioskCompletarItem,
+  kioskAgregarPaquete, kioskActualizarPaquete, kioskMarcarCargado, kioskEliminarPaquete,
+  kioskFotoPaquete, kioskFotoGeneral, kioskEliminarFoto, kioskFirma,
   kioskCerrarDespacho, reporteHandler, listDespachosHandler, configHandler,
 } from './controllers/shipping.controller'
 
@@ -23,15 +24,19 @@ shippingKioskRouter.get('/despachos', kioskListDespachos)
 shippingKioskRouter.post('/despachos', kioskCrearDespacho)
 shippingKioskRouter.get('/despachos/:id', getDespachoHandler)
 shippingKioskRouter.patch('/despachos/:id', kioskActualizarDatos)
+shippingKioskRouter.post('/despachos/:id/checklist', kioskMarcarCheck)
+shippingKioskRouter.post('/despachos/:id/firma', uploadFotoShipping, kioskFirma)
 shippingKioskRouter.post('/despachos/:id/items', kioskAgregarItem)
 shippingKioskRouter.post('/despachos/:id/fotos', uploadFotoShipping, kioskFotoGeneral)
 shippingKioskRouter.post('/despachos/:id/cerrar', kioskCerrarDespacho)
 shippingKioskRouter.get('/despachos/:id/reporte', reporteHandler)
 shippingKioskRouter.delete('/items/:itemId', kioskEliminarItem)
 shippingKioskRouter.post('/items/:itemId/completar', kioskCompletarItem)
-shippingKioskRouter.post('/items/:itemId/piezas', kioskAgregarPieza)
-shippingKioskRouter.delete('/piezas/:piezaId', kioskEliminarPieza)
-shippingKioskRouter.post('/piezas/:piezaId/fotos', uploadFotoShipping, kioskFotoPieza)
+shippingKioskRouter.post('/items/:itemId/paquetes', kioskAgregarPaquete)
+shippingKioskRouter.patch('/paquetes/:paqueteId', kioskActualizarPaquete)
+shippingKioskRouter.post('/paquetes/:paqueteId/cargado', kioskMarcarCargado)
+shippingKioskRouter.delete('/paquetes/:paqueteId', kioskEliminarPaquete)
+shippingKioskRouter.post('/paquetes/:paqueteId/fotos', uploadFotoShipping, kioskFotoPaquete)
 shippingKioskRouter.delete('/fotos/:fotoId', kioskEliminarFoto)
 
 // ─── Sistema (web) ───────────────────────────────────────────────────────────
