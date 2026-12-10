@@ -15,6 +15,8 @@ const FirmaPad = forwardRef<FirmaPadHandle, { alto?: number; onCambio?: (vacia: 
     const canvas = useRef<HTMLCanvasElement>(null)
     const dibujando = useRef(false)
     const ultimo = useRef<{ x: number; y: number } | null>(null)
+    const puntero = useRef<number | null>(null)   // un solo dedo/lápiz a la vez (la palma no dibuja)
+    const anchoPrevio = useRef(0)
     const [vacia, setVacia] = useState(true)
 
     // Tamaño real en píxeles = tamaño CSS × densidad de pantalla (trazo nítido en Retina).
@@ -23,6 +25,10 @@ const FirmaPad = forwardRef<FirmaPadHandle, { alto?: number; onCambio?: (vacia: 
       if (!c) return
       const ajustar = () => {
         const r = c.getBoundingClientRect()
+        // Solo si cambió el ANCHO (girar el iPad, abrir el Duo). Cambios de alto por
+        // scroll o barras no deben borrar una firma ya hecha.
+        if (Math.round(r.width) === anchoPrevio.current) return
+        anchoPrevio.current = Math.round(r.width)
         const dpr = window.devicePixelRatio || 1
         c.width = Math.round(r.width * dpr)
         c.height = Math.round(r.height * dpr)
@@ -43,19 +49,24 @@ const FirmaPad = forwardRef<FirmaPadHandle, { alto?: number; onCambio?: (vacia: 
       return { x: e.clientX - r.left, y: e.clientY - r.top }
     }
     const down = (e: React.PointerEvent) => {
+      if (!e.isPrimary || puntero.current !== null) return
+      puntero.current = e.pointerId
       canvas.current!.setPointerCapture(e.pointerId)
       dibujando.current = true
       ultimo.current = punto(e)
     }
     const move = (e: React.PointerEvent) => {
-      if (!dibujando.current || !ultimo.current) return
+      if (!dibujando.current || !ultimo.current || e.pointerId !== puntero.current) return
       const p = punto(e)
       const ctx = canvas.current!.getContext('2d')!
       ctx.beginPath(); ctx.moveTo(ultimo.current.x, ultimo.current.y); ctx.lineTo(p.x, p.y); ctx.stroke()
       ultimo.current = p
       if (vacia) { setVacia(false); onCambio?.(false) }
     }
-    const up = () => { dibujando.current = false; ultimo.current = null }
+    const up = (e?: React.PointerEvent) => {
+      if (e && puntero.current !== null && e.pointerId !== puntero.current) return
+      dibujando.current = false; ultimo.current = null; puntero.current = null
+    }
 
     const limpiar = () => {
       const c = canvas.current!
@@ -78,7 +89,7 @@ const FirmaPad = forwardRef<FirmaPadHandle, { alto?: number; onCambio?: (vacia: 
           onPointerUp={up}
           onPointerCancel={up}
           onPointerLeave={up}
-          style={{ height: alto, touchAction: 'none' }}
+          style={{ height: alto, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
           className="w-full rounded-xl border-2 border-dashed border-gray-300 bg-white"
         />
         {vacia && (

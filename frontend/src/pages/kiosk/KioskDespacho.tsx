@@ -63,6 +63,7 @@ export default function KioskDespacho() {
     if (d && vista?.tipo === 'item' && !d.items.some((i) => i.id === vista.id)) setVista({ tipo: 'nuevo' })
   }, [d, vista])
 
+  if (!(id > 0)) return <Navigate to="/kiosk/shipping" replace />
   if (isLoading || !vista && !isError) {
     return <div className="min-h-[100dvh] flex items-center justify-center bg-gray-100"><Loader2 size={30} className="animate-spin text-forest-600" /></div>
   }
@@ -356,7 +357,9 @@ function ItemEditor({ item, onCambio, onTerminado }: { item: ShippingItem; onCam
     } catch { /* toast del interceptor */ } finally { setTerminando(false) }
   }
   const reabrir = async () => {
-    if (item.paquetes_cargados > 0 && !confirm('Al reabrir, los paquetes de este ítem que ya estaban cargados se desmarcan y hay que volver a tildarlos en la carga. ¿Seguir?')) return
+    const avisos = ['Si agregás o borrás paquetes, la numeración "n de N" cambia: revisá las etiquetas escritas en los paquetes.']
+    if (item.paquetes_cargados > 0) avisos.push('Los paquetes de este ítem que ya estaban cargados se desmarcan y hay que volver a tildarlos en la carga.')
+    if (!confirm(`Reabrir el ítem ${itemLabel(item.numero_item)}:\n\n• ${avisos.join('\n• ')}\n\n¿Seguir?`)) return
     await kioskShipping.completarItem(item.id, false).catch(() => null)
     await onCambio()
   }
@@ -630,7 +633,7 @@ function PasoCarga({ d, onCambio, onIrCierre }: { d: ShippingDespacho; onCambio:
                   p.cargado ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-gray-300 bg-white')}>
                   {enCurso === p.id ? <Loader2 size={18} className="animate-spin text-gray-400" /> : p.cargado && <Check size={20} strokeWidth={3} />}
                 </span>
-                <span className="shrink-0 text-sm font-bold text-gray-700 tabular-nums w-14">{p.numero} de {p.total}</span>
+                <span className="shrink-0 text-sm font-bold text-gray-700 tabular-nums whitespace-nowrap">{p.numero} de {p.total}</span>
                 <span className="min-w-0 flex-1 text-gray-900 break-words">{p.descripcion}</span>
                 <span className="text-xs text-gray-400 shrink-0">×{p.cantidad}</span>
               </button>
@@ -833,7 +836,7 @@ function SeccionFirma({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Pr
         <PenLine size={20} className="text-gold-600" />
         <h2 className="font-semibold text-gray-900 flex-1">Firma de quien despacha</h2>
       </div>
-      <p className="text-sm text-gray-500 -mt-1">Sender Final Verification — firma y nombre en imprenta.</p>
+      <p className="text-sm text-gray-500 -mt-1">Sender Final Verification — firma y nombre en imprenta. Firmá al final: cualquier cambio después de firmar borra la firma.</p>
       {!rehacer && d.firma_envio_url ? (
         <div className="space-y-2">
           <div className="rounded-xl border-2 border-gray-100 bg-gray-50 p-3 flex items-end gap-4 flex-wrap">
@@ -887,9 +890,14 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
   useEffect(() => { if (!sucioRef.current) setV(inicial) }, [inicial])
 
   const guardar = async (aviso = true) => {
+    // Solo los campos que cambiaron: si otra tablet guardó otros, no se pisan.
+    const cambios = Object.fromEntries(
+      (Object.keys(v) as (keyof ShippingDatosEnvio)[]).filter((k) => v[k] !== inicial[k]).map((k) => [k, v[k]]),
+    ) as ShippingDatosEnvio
+    if (Object.keys(cambios).length === 0) return
     setGuardando(true)
     try {
-      await kioskShipping.actualizarDatos(d.id, v)
+      await kioskShipping.actualizarDatos(d.id, cambios)
       await onCambio()
       if (aviso) toast.success('Datos guardados')
     } finally { setGuardando(false) }
@@ -901,6 +909,7 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
     <div>
       <label className="block text-xs font-medium text-gray-500 mb-1">{label}{extra?.requerido && <span className="text-amber-600"> *</span>}</label>
       <input value={(v[k] as string) ?? ''} onChange={(e) => setV({ ...v, [k]: e.target.value })} placeholder={ph} inputMode={extra?.inputMode}
+        onBlur={() => { if (sucioRef.current) guardar(false).catch(() => null) }}
         className="w-full px-3.5 py-3 rounded-xl border-2 border-gray-200 focus:border-forest-500 focus:outline-none" />
     </div>
   )
@@ -919,7 +928,11 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
         <label className="block text-xs font-medium text-gray-500 mb-1">Destino</label>
         <div className="grid grid-cols-2 gap-2">
           {([['cliente', 'Al cliente'], ['instaladores', 'A instaladores']] as const).map(([val, lbl]) => (
-            <button key={val} type="button" onClick={() => setV({ ...v, destino: v.destino === val ? null : val })}
+            <button key={val} type="button" onClick={() => {
+              const destino = v.destino === val ? null : val
+              setV({ ...v, destino })
+              kioskShipping.actualizarDatos(d.id, { destino }).then(() => onCambio()).catch(() => null)
+            }}
               className={clsx('py-3 rounded-xl border-2 font-semibold', v.destino === val ? 'border-forest-600 bg-forest-50 text-forest-800' : 'border-gray-200 text-gray-600')}>
               {lbl}
             </button>
@@ -940,6 +953,7 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
       <div>
         <label className="block text-xs font-medium text-gray-500 mb-1">Notas</label>
         <textarea value={v.notas ?? ''} onChange={(e) => setV({ ...v, notas: e.target.value })} rows={2}
+          onBlur={() => { if (sucioRef.current) guardar(false).catch(() => null) }}
           className="w-full px-3.5 py-3 rounded-xl border-2 border-gray-200 focus:border-forest-500 focus:outline-none" />
       </div>
       {sucio && (

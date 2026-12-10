@@ -61,6 +61,12 @@ export function codigoCorto(codigo: string): string {
 
 const MSG_CERRADO = 'Este despacho ya está cerrado: no se puede modificar'
 
+/** "01" y "1" son el mismo ítem: los números puros se guardan sin ceros a la izquierda. */
+export function normalizarItem(n: string): string {
+  const t = n.trim()
+  return /^\d+$/.test(t) ? String(parseInt(t, 10)) : t
+}
+
 // ─── Lecturas ────────────────────────────────────────────────────────────────
 
 /** Busca proyectos por lo que tipea el encargado: "562", "26-562" o "PRY-2026-562". */
@@ -261,8 +267,13 @@ export async function getDespacho(id: number, ttlSeg = 3600) {
 
 // ─── Escrituras (todas en transacción, con el despacho bloqueado) ─────────────
 
-/** Bloquea el despacho y exige que siga abierto. Devuelve la fila. */
-async function lockAbierto(client: PoolClient, despachoId: number) {
+/**
+ * Bloquea el despacho y exige que siga abierto. Devuelve la fila.
+ * Cualquier CAMBIO borra la firma de quien despacha: la firma tiene que avalar el
+ * estado final que esa persona vio (si algo cambia después, hay que volver a firmar).
+ * El archivo de la firma anterior queda en Storage como rastro.
+ */
+async function lockAbierto(client: PoolClient, despachoId: number, opts: { conservaFirma?: boolean } = {}) {
   const { rows: [d] } = await client.query(
     `SELECT d.*, p.codigo AS proyecto_codigo
        FROM shipping_despachos d JOIN proyectos p ON p.id = d.proyecto_id
@@ -271,6 +282,12 @@ async function lockAbierto(client: PoolClient, despachoId: number) {
   )
   if (!d) throw createError('Despacho no encontrado', 404)
   if (d.estado !== 'en_carga') throw createError(MSG_CERRADO, 409)
+  if (!opts.conservaFirma && d.firma_envio) {
+    await client.query(
+      `UPDATE shipping_despachos SET firma_envio = NULL, firma_envio_nombre = NULL, firmado_at = NULL, firmado_por = NULL WHERE id = $1`,
+      [despachoId],
+    )
+  }
   return d as { id: number; proyecto_id: number; proyecto_codigo: string; firma_envio: string | null }
 }
 
@@ -341,7 +358,7 @@ export async function marcarCheck(client: PoolClient, despachoId: number, clave:
 
 export async function agregarItem(client: PoolClient, despachoId: number, p: { numeroItem: string; nombreItem?: string | null; opId?: number | null }) {
   const d = await lockAbierto(client, despachoId)
-  const numero = p.numeroItem.trim()
+  const numero = normalizarItem(p.numeroItem)
   if (!numero) throw createError('Falta el número de ítem', 400)
   let opId = p.opId ?? null
   let nombre = p.nombreItem?.trim() || null
@@ -401,6 +418,7 @@ export async function setItemCompleto(client: PoolClient, itemId: number, comple
 export async function agregarPaquete(client: PoolClient, itemId: number, p: { descripcion: string; cantidad?: number; notas?: string | null; personalId: number }) {
   await lockAbierto(client, await despachoDeItem(client, itemId))
   const { rows: [it] } = await client.query(`SELECT completado_at FROM shipping_items WHERE id = $1`, [itemId])
+  if (!it) throw createError('Ítem no encontrado', 404)
   if (it.completado_at) throw createError('El ítem ya está terminado: reabrilo para agregar paquetes', 409)
   const descripcion = p.descripcion.trim()
   if (!descripcion) throw createError('Falta la descripción del paquete', 400)
@@ -529,18 +547,18 @@ export async function eliminarFoto(client: PoolClient, fotoId: number) {
 }
 
 /** Guarda la firma de quien despacha. Devuelve el path de la firma anterior (para borrarla). */
-export async function guardarFirma(client: PoolClient, despachoId: number, path: string, nombre: string) {
-  const d = await lockAbierto(client, despachoId)
+export async function guardarFirma(client: PoolClient, despachoId: number, path: string, nombre: string, personalId: number) {
+  const d = await lockAbierto(client, despachoId, { conservaFirma: true })
   if (!nombre.trim()) throw createError('Falta el nombre de quien firma', 400)
   await client.query(
-    `UPDATE shipping_despachos SET firma_envio = $2, firma_envio_nombre = $3, firmado_at = NOW(), updated_at = NOW() WHERE id = $1`,
-    [despachoId, path, nombre.trim()],
+    `UPDATE shipping_despachos SET firma_envio = $2, firma_envio_nombre = $3, firmado_at = NOW(), firmado_por = $4, updated_at = NOW() WHERE id = $1`,
+    [despachoId, path, nombre.trim(), personalId],
   )
   return d.firma_envio
 }
 
 export async function cerrarDespacho(client: PoolClient, despachoId: number, personalId: number) {
-  const d = await lockAbierto(client, despachoId) as unknown as Record<string, unknown>
+  const d = await lockAbierto(client, despachoId, { conservaFirma: true }) as unknown as Record<string, unknown>
   const { rows: [c] } = await client.query(
     `SELECT
        (SELECT COUNT(*)::int FROM shipping_items WHERE despacho_id = $1) AS items,

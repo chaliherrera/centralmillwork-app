@@ -59,7 +59,16 @@ export async function renderReporteDespacho(id: number): Promise<string> {
   const d = await getDespacho(id, 12 * 3600)
   const cerrado = d.estado === 'cerrado'
   const items = d.items as any[]
-  const totalPaginas = 1 + items.length
+  // Un ítem con muchos paquetes sigue en hojas siguientes (como el formulario en papel):
+  // cada hoja repite el encabezado y la celda "ITEM nn". Así la numeración cuadra.
+  const FILAS_POR_HOJA = 22
+  const hojas: { it: any; paqs: any[]; parte: number; partes: number }[] = []
+  for (const it of items) {
+    const paqs = it.paquetes as any[]
+    const partes = Math.max(1, Math.ceil(paqs.length / FILAS_POR_HOJA))
+    for (let k = 0; k < partes; k++) hojas.push({ it, paqs: paqs.slice(k * FILAS_POR_HOJA, (k + 1) * FILAS_POR_HOJA), parte: k + 1, partes })
+  }
+  const totalPaginas = 1 + hojas.length
   const fechaEnvio = cerrado ? fmtFecha(d.cerrado_at) : ''
   const borrador = cerrado ? '' : '<div class="draft">DRAFT — loading in progress (not closed)</div>'
 
@@ -121,8 +130,8 @@ export async function renderReporteDespacho(id: number): Promise<string> {
     ${pie(1)}
   </section>`
 
-  // ── Una hoja por ítem ─────────────────────────────────────────────────────
-  const hojasItems = items.map((it, k) => `
+  // ── Una hoja por ítem (o varias si tiene muchos paquetes) ────────────────
+  const hojasItems = hojas.map(({ it, paqs, parte, partes }, k) => `
   <section class="page">
     ${encabezado}${borrador}
     <table class="info"><tr>
@@ -135,9 +144,9 @@ export async function renderReporteDespacho(id: number): Promise<string> {
         <th class="c-v"><span>QC</span></th><th class="c-v"><span>PICTURE</span></th><th class="c-v"><span>LOADED</span></th><th class="c-v"><span>DELIVERED</span></th>
       </tr></thead>
       <tbody>
-        ${(it.paquetes as any[]).map((p, i) => `
+        ${paqs.map((p, i) => `
         <tr>
-          ${i === 0 ? `<td class="c-item" rowspan="${it.paquetes.length}"><div class="vert">ITEM ${esc(itemLabel(it.numero_item))}</div></td>` : ''}
+          ${i === 0 ? `<td class="c-item" rowspan="${paqs.length}"><div class="vert">ITEM ${esc(itemLabel(it.numero_item))}</div></td>` : ''}
           <td class="c-pkg">( ${p.numero} ) of ( ${p.total} )</td>
           <td>${esc(p.descripcion)}${p.notas ? `<div class="small soft">${esc(p.notas)}</div>` : ''}</td>
           <td class="c-qty">${esc(p.cantidad)}</td>
@@ -146,7 +155,8 @@ export async function renderReporteDespacho(id: number): Promise<string> {
         </tr>`).join('') || `<tr><td class="c-item"><div class="vert">ITEM ${esc(itemLabel(it.numero_item))}</div></td><td colspan="7" class="soft">No packages</td></tr>`}
       </tbody>
     </table>
-    ${it.nombre_item ? `<div class="small soft" style="margin-top:6px">Item ${esc(it.numero_item)}: ${esc(it.nombre_item)}</div>` : ''}
+    ${partes > 1 ? `<div class="small soft" style="margin-top:6px">Item ${esc(itemLabel(it.numero_item))} · sheet ${parte} of ${partes}</div>` : ''}
+    ${it.nombre_item && parte === 1 ? `<div class="small soft" style="margin-top:6px">Item ${esc(it.numero_item)}: ${esc(it.nombre_item)}</div>` : ''}
     ${pie(k + 2, ` · ITEM ${esc(itemLabel(it.numero_item))}`)}
   </section>`).join('')
 
@@ -218,11 +228,20 @@ figure { margin: 0; border: 1px solid #ccc; break-inside: avoid; }
 figure img { width: 100%; height: 120px; object-fit: cover; display: block; }
 figcaption { font-size: 8.5px; color: #555; padding: 2px 4px; }
 .noimg { height: 120px; display: flex; align-items: center; justify-content: center; color: #777; }
-@media (max-width: 700px) { .page { padding: 18px 18px 40px; min-height: 0; margin: 0 0 10px; } .checks { padding-right: 0; } .fotos { grid-template-columns: repeat(2, 1fr); } }
+@media (max-width: 700px) {
+  .page { padding: 18px 12px 40px; min-height: 0; margin: 0 0 10px; } .checks { padding-right: 0; } .fotos { grid-template-columns: repeat(2, 1fr); }
+  .page { padding: 14px 8px 36px; } .logo { height: 28px; } .proj-name { font-size: 14px; }
+  .c-item { width: 24px; } .vert { font-size: 12px; letter-spacing: 1px; } .c-pkg { width: auto; white-space: normal; font-size: 9.5px; }
+  .c-qty { width: 26px; } .c-v { width: 20px; } .manifest th { font-size: 8.5px; padding: 6px 2px; }
+  .manifest td { padding: 4px 2px; font-size: 11px; } .box { width: 14px; height: 14px; font-size: 10px; }
+  .ref { float: none; display: block; }
+}
 @media print {
-  @page { size: letter; margin: 0; }
+  /* Márgenes reales en @page: AirPrint (iPad/Mac) suma los suyos y una hoja de 11in exactas se pasaba a una página en blanco. */
+  @page { size: letter; margin: 0.45in 0.5in; }
   body { background: #fff; }
-  .page { margin: 0; box-shadow: none; max-width: none; width: 8.5in; min-height: 11in; page-break-after: always; break-after: page; }
+  .page { margin: 0; padding: 0 0 0.35in; box-shadow: none; max-width: none; width: auto; min-height: 0; page-break-after: always; break-after: page; }
+  .foot { right: 0; bottom: 0; }
   .page:last-child { page-break-after: auto; break-after: auto; }
   /* WebKit corta mal las grillas entre páginas: en papel, fotos como bloques en línea */
   .fotos { display: block; font-size: 0; }

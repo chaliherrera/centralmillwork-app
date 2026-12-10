@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS shipping_despachos (
   firma_envio          TEXT,                        -- path de la firma (bucket privado)
   firma_envio_nombre   TEXT,                        -- nombre en imprenta de quien firma
   firmado_at           TIMESTAMPTZ,
+  firmado_por          INTEGER REFERENCES personal_taller(id) ON DELETE SET NULL,  -- usuario del kiosko que firmó
   personal_id          INTEGER REFERENCES personal_taller(id) ON DELETE SET NULL,
   dispositivo          TEXT,
   created_at           TIMESTAMPTZ NOT NULL DEFAULT NOW(),

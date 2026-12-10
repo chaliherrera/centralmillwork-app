@@ -89,13 +89,17 @@ async function tx<T>(fn: (c: import('pg').PoolClient) => Promise<T>): Promise<T>
   }
 }
 
-/** Borra archivos de Storage (best-effort: si falla, queda un huérfano, no un error). */
+/** Borra archivos de Storage. NUNCA lanza: si falla queda un huérfano, no un error. */
 async function borrarArchivos(paths: string[]) {
   if (!supabase || paths.length === 0) return
   const priv = paths.filter((p) => p.startsWith(OBRA_PREFIX)).map((p) => p.slice(OBRA_PREFIX.length))
   if (priv.length === 0) return
-  const { error } = await supabase.storage.from(OBRA_BUCKET).remove(priv)
-  if (error) logger.warn('shipping: no se pudo borrar foto de storage', { error: error.message })
+  try {
+    const { error } = await supabase.storage.from(OBRA_BUCKET).remove(priv)
+    if (error) logger.warn('shipping: no se pudo borrar foto de storage', { error: error.message })
+  } catch (e) {
+    logger.warn('shipping: no se pudo borrar foto de storage', { error: (e as Error).message })
+  }
 }
 
 // Fotos de carga: solo imágenes (sin SVG), hasta 15 MB — mismo criterio que obra.
@@ -304,7 +308,9 @@ export async function kioskFotoPaquete(req: Request, res: Response, next: NextFu
     const r = await tx((c) => agregarFotoPaquete(c, paqueteId, {
       filename: subida!, fecha, mimeType: req.file?.mimetype, sizeBytes: req.file?.size, clientId: clientId(req), personalId: personal(req),
     }))
-    if (r.duplicada) { await borrarArchivos([subida]) }   // reintento: ya estaba guardada
+    const extra = r.duplicada ? subida : null              // reintento: ya estaba guardada
+    subida = null
+    if (extra) await borrarArchivos([extra])
     res.status(201).json({ foto_id: r.id })
   } catch (e) {
     if (subida) await borrarArchivos([subida])            // la ficha no se guardó → no dejar huérfanos
@@ -324,7 +330,9 @@ export async function kioskFotoGeneral(req: Request, res: Response, next: NextFu
     const r = await tx((c) => agregarFotoGeneral(c, id, tipo as 'camion' | 'carga', {
       filename: subida!, fecha, mimeType: req.file?.mimetype, sizeBytes: req.file?.size, clientId: clientId(req), personalId: personal(req),
     }))
-    if (r.duplicada) { await borrarArchivos([subida]) }
+    const extra = r.duplicada ? subida : null
+    subida = null
+    if (extra) await borrarArchivos([extra])
     res.status(201).json({ foto_id: r.id })
   } catch (e) {
     if (subida) await borrarArchivos([subida])
@@ -349,7 +357,8 @@ export async function kioskFirma(req: Request, res: Response, next: NextFunction
     if (!nombre) throw createError('Falta el nombre de quien firma', 400)
     const ctx = await contextoDespacho(id)
     subida = await subirFoto(req.file, ctx.proyecto_codigo, 'firma', fechaTaller())
-    const anterior = await tx((c) => guardarFirma(c, id, subida!, nombre))
+    const anterior = await tx((c) => guardarFirma(c, id, subida!, nombre, personal(req)))
+    subida = null                                         // ya guardada: no se borra aunque falle lo que sigue
     if (anterior) await borrarArchivos([anterior])
     res.json({ ok: true })
   } catch (e) {
