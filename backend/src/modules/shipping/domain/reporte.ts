@@ -163,6 +163,28 @@ export async function renderReporteDespacho(id: number): Promise<string> {
   // ── Anexo de fotos ────────────────────────────────────────────────────────
   const anexoItems = items.map((it) => (it.paquetes as any[]).filter((p) => p.fotos.length).map((p) => `
       <div class="annex-block"><div class="annex-lbl">ITEM ${esc(itemLabel(it.numero_item))} · Package ${p.numero} of ${p.total} — ${esc(p.descripcion)}</div>${fotosHtml(p.fotos, p.descripcion)}</div>`).join('')).join('')
+  // Datos del chofer y del envío, debajo de las fotos del camión y de la carga (pedido de Chali 2026-12-14):
+  // todo lo capturado en el cierre, también los opcionales; lo vacío se muestra como "—".
+  const dato = (lbl: string, v: string | null | undefined) =>
+    `<tr><td class="lbl">${lbl}</td><td><b>${v ? esc(v) : '—'}</b></td></tr>`
+  const datosChofer = `
+    <div class="annex-block">
+      <div class="annex-lbl">Driver &amp; shipment details</div>
+      <table class="driver">
+        ${dato('Driver', d.chofer)}
+        ${dato('Phone #', d.chofer_telefono)}
+        ${dato('Carrier', d.transportista)}
+        ${dato('Truck plate', d.patente)}
+        ${dato('Seal #', d.precinto)}
+        ${dato('BOL #', d.bol)}
+        ${dato('Destination', d.destino ? (d.destino === 'cliente' ? 'Client' : 'Installers') : null)}
+        ${dato('Delivery address', d.direccion_entrega)}
+        ${dato('Shipment date', fechaEnvio)}
+        ${dato('Prepared by', d.preparado_por)}
+        ${dato('Loaded by', d.cargado_por)}
+        ${dato('Notes', d.notas)}
+      </table>
+    </div>`
   const anexo = `
   <section class="page annex">
     ${encabezado}
@@ -170,6 +192,7 @@ export async function renderReporteDespacho(id: number): Promise<string> {
     ${anexoItems || '<div class="soft">No package photos</div>'}
     <div class="annex-block"><div class="annex-lbl">Truck</div>${d.fotos_camion.length ? fotosHtml(d.fotos_camion, 'Truck') : '<div class="soft">No photos</div>'}</div>
     <div class="annex-block"><div class="annex-lbl">Load inside the truck</div>${d.fotos_carga.length ? fotosHtml(d.fotos_carga, 'Load') : '<div class="soft">No photos</div>'}</div>
+    ${datosChofer}
     <div class="foot">Central Millwork · ${esc(d.proyecto_codigo_corto)} · ${esc(d.numero)} · Photo record · Generated ${esc(fmtDT(new Date()))}</div>
   </section>`
 
@@ -227,6 +250,8 @@ th.c-v span { writing-mode: vertical-rl; transform: rotate(180deg); display: inl
 figure { margin: 0; border: 1px solid #ccc; break-inside: avoid; }
 figure img { width: 100%; height: 120px; object-fit: cover; display: block; }
 figcaption { font-size: 8.5px; color: #555; padding: 2px 4px; }
+.driver td { border: 1px solid #999; padding: 5px 8px; font-size: 11px; vertical-align: top; }
+.driver td.lbl { width: 30%; background: #f5f5f5; }
 .noimg { height: 120px; display: flex; align-items: center; justify-content: center; color: #777; }
 @media (max-width: 700px) {
   .page { padding: 18px 12px 40px; min-height: 0; margin: 0 0 10px; } .checks { padding-right: 0; } .fotos { grid-template-columns: repeat(2, 1fr); }
