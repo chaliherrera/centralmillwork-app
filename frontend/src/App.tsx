@@ -62,7 +62,8 @@ function ProduccionRoute({ children }: { children: React.ReactNode }) {
 
 function MuestrasRoute({ children }: { children: React.ReactNode }) {
   const { user } = useAuth()
-  const allowed = ['ADMIN', 'ENGINEERING', 'SHOP_MANAGER', 'PROCUREMENT', 'VIEWER']
+  // SCHEDULER (2026-12-15): solo-lectura, igual que VIEWER (ver Sidebar + MUESTRAS_READ).
+  const allowed = ['ADMIN', 'SCHEDULER', 'ENGINEERING', 'SHOP_MANAGER', 'PROCUREMENT', 'VIEWER']
   if (!user || !allowed.includes(user.rol)) return <Navigate to="/" replace />
   return <>{children}</>
 }
