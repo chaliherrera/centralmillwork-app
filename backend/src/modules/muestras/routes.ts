@@ -17,8 +17,8 @@ import { getProcesosDefault, iniciarFabricacionHandler } from './controllers/mue
 
 const router = Router()
 
-// Lectura: el mismo set de roles que ve detalle de muestra
-const MUESTRAS_READ_F2 = requireRole('ADMIN', 'ENGINEERING', 'SHOP_MANAGER', 'PROCUREMENT')
+// Lectura: el mismo set de roles que ve detalle de muestra (+ SCHEDULER solo-lectura, 2026-12-15)
+const MUESTRAS_READ_F2 = requireRole('ADMIN', 'SCHEDULER', 'ENGINEERING', 'SHOP_MANAGER', 'PROCUREMENT')
 
 // Escritura sobre OCs status: PROCUREMENT + ADMIN (es decisión de compras)
 const MUESTRAS_OCS_WRITE = requireRole('ADMIN', 'PROCUREMENT')

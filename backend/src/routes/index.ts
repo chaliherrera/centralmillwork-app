@@ -242,7 +242,9 @@ router.delete('/cotizaciones/:id',            WRITE, deleteCotizacion)
 // modifica nada. Se agrega a las listas de READ para que tenga acceso
 // a los módulos que están gated (Muestras). Los GET generales ya son
 // abiertos, no necesitan cambio.
-const MUESTRAS_READ  = requireRole('ADMIN', 'ENGINEERING', 'SHOP_MANAGER', 'PROCUREMENT', 'VIEWER')
+// SCHEDULER agregado 2026-12-15 (pedido de Chali): solo-lectura, para ver el estado de
+// las muestras (compuerta del journey que coordina). NO entra en ningún guard de escritura.
+const MUESTRAS_READ  = requireRole('ADMIN', 'SCHEDULER', 'ENGINEERING', 'SHOP_MANAGER', 'PROCUREMENT', 'VIEWER')
 const MUESTRAS_WRITE = requireRole('ADMIN', 'ENGINEERING', 'SHOP_MANAGER')
 const MUESTRAS_FLOW  = requireRole('ADMIN', 'SHOP_MANAGER')
 // /transicion incluye APROBADA/RECHAZADA (decisión de INGENIERIA) además del flow de
