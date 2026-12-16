@@ -970,9 +970,6 @@ function DetalleMuestraDrawer({ id, onClose, onChange }: { id: number; onClose: 
               )}
 
               {tab === 'fotos' && (
-                opIdActual ? (
-                  <FotosAvanceSection ordenId={opIdActual} />
-                ) : (
                   <div className="space-y-3">
                     {canUploadFotos && (
                       <label className={clsx('inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer', subiendoFotos && 'opacity-60 pointer-events-none')}>
@@ -1009,11 +1006,16 @@ function DetalleMuestraDrawer({ id, onClose, onChange }: { id: number; onClose: 
                         </a>
                       ))}
                     </div>
-                    {fotosMuestra.length === 0 && (
+                    {fotosMuestra.length === 0 && !opIdActual && (
                       <p className="text-sm text-gray-500 italic text-center py-4">Sin fotos todavía.</p>
                     )}
+                    {opIdActual && (
+                      <div className="pt-2 border-t border-gray-100">
+                        <div className="text-xs font-semibold text-gray-500 uppercase mb-2">Avance de fabricación</div>
+                        <FotosAvanceSection ordenId={opIdActual} />
+                      </div>
+                    )}
                   </div>
-                )
               )}
 
               {tab === 'envios' && (
