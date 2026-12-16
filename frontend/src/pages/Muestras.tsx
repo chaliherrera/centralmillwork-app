@@ -858,6 +858,7 @@ function DetalleMuestraDrawer({ id, onClose, onChange }: { id: number; onClose: 
                   archivos={data.archivos ?? []}
                   currentVersion={m.version_actual}
                   canWrite={user?.rol === 'ADMIN' || user?.rol === 'ENGINEERING' || user?.rol === 'SHOP_MANAGER'}
+                  canUpload={user?.rol === 'ADMIN' || user?.rol === 'ENGINEERING' || user?.rol === 'SHOP_MANAGER' || user?.rol === 'PROCUREMENT'}
                   onChange={() => qc.invalidateQueries({ queryKey: ['muestra', id] })}
                 />
               )}
@@ -1675,12 +1676,13 @@ function buildMonthGridMuestra(year: number, month: number) {
 
 // ─── Panel de archivos en el drawer ──────────────────────────────────────────
 function ArchivosPanel({
-  muestraId, archivos, currentVersion, canWrite, onChange,
+  muestraId, archivos, currentVersion, canWrite, canUpload, onChange,
 }: {
   muestraId: number
   archivos: MuestraArchivo[]
   currentVersion: number
   canWrite: boolean
+  canUpload: boolean
   onChange: () => void
 }) {
   const [uploadTipo, setUploadTipo] = useState<string>('sample_request')
@@ -1740,7 +1742,7 @@ function ArchivosPanel({
   return (
     <div className="space-y-4">
       {/* Uploader */}
-      {canWrite && (
+      {canUpload && (
         <div className="bg-gray-50 rounded-lg p-3 border border-gray-200">
           <div className="text-xs font-semibold text-gray-700 uppercase mb-2 flex items-center gap-1">
             <Upload size={12} /> Subir nuevo archivo

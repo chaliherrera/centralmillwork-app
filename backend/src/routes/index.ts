@@ -246,6 +246,8 @@ router.delete('/cotizaciones/:id',            WRITE, deleteCotizacion)
 // las muestras (compuerta del journey que coordina). NO entra en ningún guard de escritura.
 const MUESTRAS_READ  = requireRole('ADMIN', 'SCHEDULER', 'ENGINEERING', 'SHOP_MANAGER', 'PROCUREMENT', 'VIEWER')
 const MUESTRAS_WRITE = requireRole('ADMIN', 'ENGINEERING', 'SHOP_MANAGER')
+// Subir archivos/fotos: también PROCUREMENT (logística registra envíos y fotos). Borrar sigue solo con MUESTRAS_WRITE.
+const MUESTRAS_UPLOAD = requireRole('ADMIN', 'ENGINEERING', 'SHOP_MANAGER', 'PROCUREMENT')
 const MUESTRAS_FLOW  = requireRole('ADMIN', 'SHOP_MANAGER')
 // /transicion incluye APROBADA/RECHAZADA (decisión de INGENIERIA) además del flow de
 // taller: se deja pasar a ENGINEERING y el handler enforce qué transición hace cada rol.
@@ -269,7 +271,7 @@ router.post  ('/muestras/:id/envios',                     MUESTRAS_ENVIO, valida
 router.post  ('/muestras/:id/envios/:envioId/foto',       MUESTRAS_ENVIO, uploadEnvioFotoMulter.single('foto'), uploadEnvioFoto)
 router.patch ('/muestras/:id/envios/:envioId/recepcion',  MUESTRAS_RECEPCION, confirmarRecepcion)
 router.get   ('/muestras/:id/archivos',                   MUESTRAS_READ,  getArchivos)
-router.post  ('/muestras/:id/archivos',                   MUESTRAS_WRITE, uploadMuestraArchivo.single('archivo'), uploadArchivo)
+router.post  ('/muestras/:id/archivos',                   MUESTRAS_UPLOAD, uploadMuestraArchivo.single('archivo'), uploadArchivo)
 router.delete('/muestras/:id/archivos/:archivoId',        MUESTRAS_WRITE, deleteArchivo)
 
 // Fase 2 — endpoints nuevos del módulo modules/muestras/ (patrón canónico
