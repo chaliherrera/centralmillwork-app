@@ -486,6 +486,9 @@ function DetalleMuestraDrawer({ id, onClose, onChange }: { id: number; onClose: 
   const qc = useQueryClient()
   const [showEnvio, setShowEnvio] = useState(false)
   const [tab, setTab] = useState<'overview' | 'archivos' | 'ocs' | 'fotos' | 'envios' | 'timeline' | 'calendar'>('overview')
+  const [subiendoFotos, setSubiendoFotos] = useState(false)
+  // Mismos roles que pueden subir archivos (backend: MUESTRAS_UPLOAD).
+  const canUploadFotos = user?.rol === 'ADMIN' || user?.rol === 'ENGINEERING' || user?.rol === 'SHOP_MANAGER' || user?.rol === 'PROCUREMENT'
 
   // Muestras F2: state para el modal de crear OC asociada
   const [showCrearOC, setShowCrearOC] = useState(false)
@@ -718,7 +721,7 @@ function DetalleMuestraDrawer({ id, onClose, onChange }: { id: number; onClose: 
                 ['ocs',      `OCs (${data.ocs.length})`],
                 // Tab Fotos: con fabricación (OP con fotos de avance) o sin
                 // fabricación (fotos del producto subidas al pasar a QC).
-                ...((opIdActual || fotosMuestra.length > 0) ? [['fotos' as const, 'Fotos']] : []),
+                ...((opIdActual || fotosMuestra.length > 0 || canUploadFotos) ? [['fotos' as const, 'Fotos']] : []),
                 ['envios',   `Envíos (${data.envios.length})`],
                 ['timeline', 'Timeline'],
                 ['calendar', 'Calendar'],
@@ -970,12 +973,45 @@ function DetalleMuestraDrawer({ id, onClose, onChange }: { id: number; onClose: 
                 opIdActual ? (
                   <FotosAvanceSection ordenId={opIdActual} />
                 ) : (
-                  <div className="grid grid-cols-3 gap-2">
-                    {fotosMuestra.map((a: { id: number; url: string; nombre?: string }) => (
-                      <a key={a.id} href={a.url} target="_blank" rel="noopener noreferrer" title={a.nombre}>
-                        <img src={a.url} alt={a.nombre ?? 'Foto'} className="h-28 w-full object-cover rounded border border-gray-200 hover:opacity-90 transition-opacity" />
-                      </a>
-                    ))}
+                  <div className="space-y-3">
+                    {canUploadFotos && (
+                      <label className={clsx('inline-flex items-center gap-1 px-2.5 py-1 text-xs font-medium rounded bg-blue-50 text-blue-700 hover:bg-blue-100 cursor-pointer', subiendoFotos && 'opacity-60 pointer-events-none')}>
+                        <Plus size={11} /> {subiendoFotos ? 'Subiendo…' : 'Agregar fotos'}
+                        <input
+                          type="file"
+                          accept="image/*"
+                          multiple
+                          className="hidden"
+                          onChange={async (e) => {
+                            const files = Array.from(e.target.files ?? [])
+                            e.target.value = ''
+                            if (files.length === 0) return
+                            setSubiendoFotos(true)
+                            try {
+                              for (const f of files) {
+                                await muestrasService.uploadArchivo(id, f, 'foto')
+                              }
+                              toast.success(files.length === 1 ? 'Foto subida' : `${files.length} fotos subidas`)
+                              qc.invalidateQueries({ queryKey: ['muestra', id] })
+                            } catch (err: any) {
+                              toast.error(err?.response?.data?.message ?? 'Error subiendo fotos')
+                            } finally {
+                              setSubiendoFotos(false)
+                            }
+                          }}
+                        />
+                      </label>
+                    )}
+                    <div className="grid grid-cols-3 gap-2">
+                      {fotosMuestra.map((a: { id: number; url: string; nombre?: string }) => (
+                        <a key={a.id} href={a.url} target="_blank" rel="noopener noreferrer" title={a.nombre}>
+                          <img src={a.url} alt={a.nombre ?? 'Foto'} className="h-28 w-full object-cover rounded border border-gray-200 hover:opacity-90 transition-opacity" />
+                        </a>
+                      ))}
+                    </div>
+                    {fotosMuestra.length === 0 && (
+                      <p className="text-sm text-gray-500 italic text-center py-4">Sin fotos todavía.</p>
+                    )}
                   </div>
                 )
               )}
