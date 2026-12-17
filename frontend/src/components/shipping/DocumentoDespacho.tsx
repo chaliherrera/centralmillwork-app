@@ -1,14 +1,35 @@
 import { useEffect, useRef, useState } from 'react'
-import { Loader2, AlertCircle, Printer, ExternalLink } from 'lucide-react'
+import { Loader2, AlertCircle, Printer, ExternalLink, Share } from 'lucide-react'
 
 // Muestra el documento del despacho (HTML del backend) en un iframe, con
-// "Imprimir / Guardar PDF". Lo usan el kiosko y la web: cada uno pasa su fetch
-// (token de kiosko o de sistema).
+// "Imprimir / Guardar PDF" y "Compartir" (el PDF por WhatsApp, Teams, Mail…).
+// Lo usan el kiosko y la web: cada uno pasa su fetch (token de kiosko o de sistema).
 
-export default function DocumentoDespacho({ cargar, nombre }: { cargar: () => Promise<string>; nombre: string }) {
+export interface PdfDespacho { blob: Blob; filename: string }
+
+export default function DocumentoDespacho({ cargar, cargarPdf, nombre }: {
+  cargar: () => Promise<string>
+  cargarPdf?: () => Promise<PdfDespacho>
+  nombre: string
+}) {
   const [html, setHtml] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
+  const [pdf, setPdf] = useState<File | null>(null)
+  const [pdfError, setPdfError] = useState<string | null>(null)
   const frame = useRef<HTMLIFrameElement>(null)
+
+  // El PDF se prepara apenas se abre el documento: en iPad, el menú de compartir
+  // solo se abre si se llama en el mismo toque, sin esperar una descarga.
+  useEffect(() => {
+    if (!cargarPdf) return
+    let vivo = true
+    setPdf(null); setPdfError(null)
+    cargarPdf()
+      .then(({ blob, filename }) => { if (vivo) setPdf(new File([blob], filename, { type: 'application/pdf' })) })
+      .catch(() => { if (vivo) setPdfError('No se pudo preparar el PDF') })
+    return () => { vivo = false }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [nombre])
 
   useEffect(() => {
     let vivo = true
@@ -40,6 +61,20 @@ export default function DocumentoDespacho({ cargar, nombre }: { cargar: () => Pr
     const w = frame.current?.contentWindow
     if (w) { w.focus(); w.print() }
   }
+  const puedeCompartir = !!pdf && typeof navigator.canShare === 'function' && navigator.canShare({ files: [pdf] })
+  const compartir = async () => {
+    if (!pdf) return
+    if (puedeCompartir) {
+      try { await navigator.share({ files: [pdf], title: pdf.name }) } catch { /* cerró el menú sin elegir */ }
+      return
+    }
+    // Sin menú de compartir (computadora): se descarga y se adjunta a mano.
+    const url = URL.createObjectURL(pdf)
+    const a = document.createElement('a')
+    a.href = url; a.download = pdf.name
+    document.body.appendChild(a); a.click(); a.remove()
+    setTimeout(() => URL.revokeObjectURL(url), 10_000)
+  }
   const abrir = () => {
     if (!html) return
     const win = window.open('', '_blank')
@@ -55,6 +90,13 @@ export default function DocumentoDespacho({ cargar, nombre }: { cargar: () => Pr
   return (
     <div className="flex flex-col gap-3 h-full">
       <div className="flex gap-2 flex-wrap">
+        {cargarPdf && (
+          <button onClick={compartir} disabled={!pdf}
+            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-blue-600 text-white font-semibold disabled:opacity-60">
+            {pdf ? <Share size={18} /> : pdfError ? <AlertCircle size={18} /> : <Loader2 size={18} className="animate-spin" />}
+            {pdf ? (puedeCompartir ? 'Compartir PDF' : 'Descargar PDF') : pdfError ?? 'Preparando PDF…'}
+          </button>
+        )}
         <button onClick={imprimir} className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-forest-700 text-white font-semibold">
           <Printer size={18} /> Imprimir / Guardar PDF
         </button>

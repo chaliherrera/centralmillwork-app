@@ -7,6 +7,12 @@ import type {
 // Control de carga (shipping) desde el kiosko — /api/kiosk/shipping/*
 
 /** client_id para que un reintento de subida no duplique la foto. */
+/** Nombre del PDF que manda el backend (Content-Disposition); si no llega, uno genérico. */
+export function nombrePdf(disposition: string | undefined, id: number): string {
+  const m = /filename="?([^";]+)"?/i.exec(disposition ?? '')
+  return m?.[1] || `despacho-${id}.pdf`
+}
+
 function nuevoClientId(): string {
   if (typeof crypto !== 'undefined' && 'randomUUID' in crypto) return crypto.randomUUID()
   // Respaldo para navegadores viejos (RFC4122 v4 aproximado).
@@ -128,6 +134,9 @@ export const kioskShipping = {
   cerrar: (id: number) =>
     kioskApi.post(`/shipping/despachos/${id}/cerrar`).then((r) => r.data),
 
+  reportePdf: (id: number) =>
+    kioskApi.get<Blob>(`/shipping/despachos/${id}/pdf`, { responseType: 'blob' })
+      .then((r) => ({ blob: r.data, filename: nombrePdf(r.headers['content-disposition'], id) })),
   reporteHtml: (id: number) =>
     kioskApi.get<string>(`/shipping/despachos/${id}/reporte`, {
       responseType: 'text', transformResponse: [(d) => d],

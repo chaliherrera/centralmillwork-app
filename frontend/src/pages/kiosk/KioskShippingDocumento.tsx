@@ -17,7 +17,7 @@ export default function KioskShippingDocumento() {
         <button onClick={() => nav('/kiosk/shipping')} className="ml-auto shrink-0 text-sm text-forest-200 px-3 py-2 rounded-lg hover:bg-forest-600">Despachos</button>
       </header>
       <main className="flex-1 p-3 sm:p-5 flex flex-col pb-[max(0.75rem,env(safe-area-inset-bottom))]">
-        <DocumentoDespacho nombre={`despacho-${n}`} cargar={() => kioskShipping.reporteHtml(n)} />
+        <DocumentoDespacho nombre={`despacho-${n}`} cargar={() => kioskShipping.reporteHtml(n)} cargarPdf={() => kioskShipping.reportePdf(n)} />
       </main>
     </div>
   )

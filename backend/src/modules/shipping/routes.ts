@@ -9,7 +9,7 @@ import {
   kioskCrearDespacho, kioskActualizarDatos, kioskMarcarCheck, kioskAgregarItem, kioskEliminarItem, kioskCompletarItem,
   kioskAgregarPaquete, kioskActualizarPaquete, kioskMarcarCargado, kioskEliminarPaquete,
   kioskFotoPaquete, kioskFotoGeneral, kioskEliminarFoto, kioskFirma,
-  kioskCerrarDespacho, reporteHandler, listDespachosHandler, configHandler,
+  kioskCerrarDespacho, reporteHandler, reportePdfHandler, listDespachosHandler, configHandler,
 } from './controllers/shipping.controller'
 
 // ─── Kiosko ──────────────────────────────────────────────────────────────────
@@ -30,6 +30,7 @@ shippingKioskRouter.post('/despachos/:id/items', kioskAgregarItem)
 shippingKioskRouter.post('/despachos/:id/fotos', uploadFotoShipping, kioskFotoGeneral)
 shippingKioskRouter.post('/despachos/:id/cerrar', kioskCerrarDespacho)
 shippingKioskRouter.get('/despachos/:id/reporte', reporteHandler)
+shippingKioskRouter.get('/despachos/:id/pdf', reportePdfHandler)
 shippingKioskRouter.delete('/items/:itemId', kioskEliminarItem)
 shippingKioskRouter.post('/items/:itemId/completar', kioskCompletarItem)
 shippingKioskRouter.post('/items/:itemId/paquetes', kioskAgregarPaquete)
@@ -47,3 +48,4 @@ const VER = requireRole('ADMIN', 'LOGISTICA', 'PROJECT_MANAGEMENT', 'SCHEDULER',
 shippingSystemRouter.get('/despachos', VER, listDespachosHandler)
 shippingSystemRouter.get('/despachos/:id', VER, getDespachoHandler)
 shippingSystemRouter.get('/despachos/:id/reporte', VER, reporteHandler)
+shippingSystemRouter.get('/despachos/:id/pdf', VER, reportePdfHandler)

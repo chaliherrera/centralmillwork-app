@@ -2,6 +2,7 @@ import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft } from 'lucide-react'
 import api from '@/services/api'
 import DocumentoDespacho from '@/components/shipping/DocumentoDespacho'
+import { nombrePdf } from '@/services/kioskShipping'
 
 // /logistica/despachos/:id — documento de un despacho cargado en el kiosko.
 export default function LogisticaDespacho() {
@@ -15,6 +16,8 @@ export default function LogisticaDespacho() {
       <DocumentoDespacho
         nombre={`despacho-${n}`}
         cargar={() => api.get<string>(`/shipping/despachos/${n}/reporte`, { responseType: 'text', transformResponse: [(d) => d] }).then((r) => r.data)}
+        cargarPdf={() => api.get<Blob>(`/shipping/despachos/${n}/pdf`, { responseType: 'blob' })
+          .then((r) => ({ blob: r.data, filename: nombrePdf(r.headers['content-disposition'], n) }))}
       />
     </div>
   )

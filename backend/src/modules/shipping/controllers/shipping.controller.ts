@@ -24,6 +24,7 @@ import {
   contextoFotoPaquete, contextoDespacho, TIPOS_FOTO_GENERAL, DESTINOS, CLAVES_CHECKLIST, fechaTaller,
 } from '../domain/despachos'
 import { renderReporteDespacho } from '../domain/reporte'
+import { renderPdfDespacho } from '../domain/reportePdf'
 
 /** Llave de encendido. Apagada en prod hasta que Chali diga. */
 export const SHIPPING_CONTROL = process.env.SHIPPING_CONTROL === 'true'
@@ -383,6 +384,18 @@ export async function reporteHandler(req: Request, res: Response, next: NextFunc
     res.setHeader('Content-Type', 'text/html; charset=utf-8')
     res.setHeader('Cache-Control', 'no-store')
     res.send(html)
+  } catch (e) { next(e) }
+}
+
+/** El mismo documento en PDF, para compartirlo desde el iPad (WhatsApp, Teams, Mail). */
+export async function reportePdfHandler(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { pdf, filename } = await renderPdfDespacho(intParam(req, 'id'))
+    res.setHeader('Content-Type', 'application/pdf')
+    res.setHeader('Content-Disposition', `attachment; filename="${filename}"`)
+    res.setHeader('Access-Control-Expose-Headers', 'Content-Disposition')   // el kiosko lee el nombre del archivo
+    res.setHeader('Cache-Control', 'no-store')
+    res.send(pdf)
   } catch (e) { next(e) }
 }
 
