@@ -15,6 +15,7 @@ import {
   tieneAvanceFotoSiRequerida,
 } from '../controllers/avancesFotosController'
 import pool from '../db/pool'
+import { shippingKioskRouter } from '../modules/shipping/routes'
 import { createError } from '../middleware/errorHandler'
 
 const router = Router()
@@ -27,6 +28,9 @@ router.post('/login', kioskLoginLimiter, kioskLogin)
 router.use(authenticateKiosk)
 
 router.get('/me',                         kioskMe)
+
+// Control de carga (shipping): despacho por ítem/pieza con fotos (llave SHIPPING_CONTROL)
+router.use('/shipping', shippingKioskRouter)
 router.get('/proyectos-disponibles',      proyectosDisponibles)
 
 // Clock-in / clock-out

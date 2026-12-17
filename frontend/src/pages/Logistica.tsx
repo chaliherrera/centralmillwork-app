@@ -1,5 +1,6 @@
 import { Truck } from 'lucide-react'
 import Escritorio from '@/components/escritorio/Escritorio'
+import DespachosCarga from '@/components/shipping/DespachosCarga'
 
 // Escritorio de Logística — despacho de todos los proyectos (BOL, precinto, envío).
 export default function Logistica() {
@@ -16,6 +17,7 @@ export default function Logistica() {
       </div>
       <Escritorio rol="logistica" titulo="Despacho — te toca ahora"
         subtitulo="Los envíos listos para cargar y despachar, de todos los proyectos. Marcá cuando el producto salió." />
+      <DespachosCarga />
     </div>
   )
 }
