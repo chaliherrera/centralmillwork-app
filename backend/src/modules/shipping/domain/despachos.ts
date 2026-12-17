@@ -103,14 +103,26 @@ export async function itemsSugeridos(proyectoId: number) {
   return rows.sort((a, b) => a.numero_item.localeCompare(b.numero_item, undefined, { numeric: true }))
 }
 
-export async function listDespachos(opts: { estado?: string; proyectoId?: number; limit?: number }) {
+export async function listDespachos(opts: { estado?: string; proyectoId?: number; q?: string; limit?: number }) {
   const params: unknown[] = []
   const where: string[] = []
   if (opts.estado) { params.push(opts.estado); where.push(`d.estado = $${params.length}`) }
   if (opts.proyectoId) { params.push(opts.proyectoId); where.push(`d.proyecto_id = $${params.length}`) }
+  // Buscador del encargado: proyecto (562, 26-562, nombre), envío (SHP-…), cliente,
+  // chofer, dirección o fecha (12/17/2026, en hora del taller).
+  const q = opts.q?.trim()
+  if (q) {
+    params.push(`%${q.replace(/[\\%_]/g, (c) => '\\' + c)}%`)
+    const k = `$${params.length}`
+    params.push(TZ_TALLER)
+    const tz = `$${params.length}`
+    where.push(`(d.numero ILIKE ${k} OR p.codigo ILIKE ${k} OR p.nombre ILIKE ${k} OR p.cliente ILIKE ${k}
+      OR d.chofer ILIKE ${k} OR d.direccion_entrega ILIKE ${k}
+      OR to_char(COALESCE(d.cerrado_at, d.created_at) AT TIME ZONE ${tz}, 'MM/DD/YYYY') ILIKE ${k})`)
+  }
   params.push(Math.min(opts.limit ?? 50, 200))
   const { rows } = await pool.query(
-    `SELECT d.id, d.numero, d.estado, d.destino, d.created_at, d.cerrado_at,
+    `SELECT d.id, d.numero, d.estado, d.destino, d.created_at, d.cerrado_at, d.chofer,
             p.id AS proyecto_id, p.codigo AS proyecto_codigo, p.nombre AS proyecto_nombre, p.cliente,
             pt.nombre_completo AS creado_por,
             (SELECT COUNT(*)::int FROM shipping_items i WHERE i.despacho_id = d.id) AS items,

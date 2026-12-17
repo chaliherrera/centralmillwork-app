@@ -82,8 +82,8 @@ export const kioskShipping = {
   itemsSugeridos: (proyectoId: number) =>
     kioskApi.get<ShippingItemSugerido[]>(`/shipping/proyectos/${proyectoId}/items-sugeridos`).then((r) => r.data),
 
-  despachos: (estado: 'en_carga' | 'cerrado' = 'en_carga') =>
-    kioskApi.get<ShippingDespachoResumen[]>('/shipping/despachos', { params: { estado } }).then((r) => r.data),
+  despachos: (estado: 'en_carga' | 'cerrado' | 'todos' = 'en_carga', q?: string) =>
+    kioskApi.get<ShippingDespachoResumen[]>('/shipping/despachos', { params: { estado, q } }).then((r) => r.data),
 
   despacho: (id: number) =>
     kioskApi.get<ShippingDespacho>(`/shipping/despachos/${id}`).then((r) => r.data),

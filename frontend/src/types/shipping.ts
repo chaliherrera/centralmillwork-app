@@ -81,6 +81,7 @@ export interface ShippingDespachoResumen {
   proyecto_nombre: string
   cliente: string
   creado_por: string | null
+  chofer?: string | null
   items: number
   items_completos: number
   paquetes: number

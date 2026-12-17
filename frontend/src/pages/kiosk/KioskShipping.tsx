@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import { useQuery, useMutation, useQueryClient } from '@tanstack/react-query'
-import { ArrowLeft, Truck, Search, Loader2, ChevronRight, FileText, Plus } from 'lucide-react'
+import { ArrowLeft, Truck, Search, Loader2, ChevronRight, FileText, Plus, X } from 'lucide-react'
 import clsx from 'clsx'
 import { kioskShipping } from '@/services/kioskShipping'
 import type { ShippingDespachoResumen } from '@/types/shipping'
@@ -15,11 +15,23 @@ export default function KioskShipping() {
   const [q, setQ] = useState('')
   const [qDeb, setQDeb] = useState('')
   const [verCerrados, setVerCerrados] = useState(false)
+  // Buscador de envíos (abiertos y cerrados): proyecto, SHP-…, cliente, chofer, dirección o fecha.
+  const [buscando, setBuscando] = useState(false)
+  const [b, setB] = useState('')
+  const [bDeb, setBDeb] = useState('')
 
   useEffect(() => { const t = setTimeout(() => setQDeb(q.trim()), 250); return () => clearTimeout(t) }, [q])
+  useEffect(() => { const t = setTimeout(() => setBDeb(b.trim()), 250); return () => clearTimeout(t) }, [b])
 
   const abiertos = useQuery({ queryKey: ['kiosk', 'shipping', 'despachos', 'en_carga'], queryFn: () => kioskShipping.despachos('en_carga'), staleTime: 0 })
   const cerrados = useQuery({ queryKey: ['kiosk', 'shipping', 'despachos', 'cerrado'], queryFn: () => kioskShipping.despachos('cerrado'), enabled: verCerrados, staleTime: 0 })
+  const encontrados = useQuery({
+    queryKey: ['kiosk', 'shipping', 'despachos', 'buscar', bDeb],
+    queryFn: () => kioskShipping.despachos('todos', bDeb),
+    enabled: buscando && bDeb.length >= 2,
+    staleTime: 0,
+  })
+  const abrir = (d: ShippingDespachoResumen) => nav(d.estado === 'cerrado' ? `/kiosk/shipping/${d.id}/documento` : `/kiosk/shipping/${d.id}`)
   const proyectos = useQuery({
     queryKey: ['kiosk', 'shipping', 'proyectos', qDeb],
     queryFn: () => kioskShipping.buscarProyectos(qDeb),
@@ -41,13 +53,46 @@ export default function KioskShipping() {
           <ArrowLeft size={22} />
         </button>
         <Truck className="text-gold-400 shrink-0" size={22} />
-        <div className="min-w-0">
+        <div className="min-w-0 flex-1">
           <div className="font-semibold text-lg leading-tight">Control de carga</div>
-          <div className="text-forest-300 text-xs">Lo que sube al camión, ítem por ítem, con fotos</div>
+          <div className="text-forest-300 text-xs truncate">Lo que sube al camión, ítem por ítem, con fotos</div>
         </div>
+        <button
+          onClick={() => { setBuscando((v) => !v); setB('') }}
+          className={clsx('shrink-0 inline-flex items-center gap-2 px-3.5 py-2.5 rounded-xl font-semibold text-sm',
+            buscando ? 'bg-white text-forest-700' : 'bg-forest-600 hover:bg-forest-500')}
+        >
+          {buscando ? <X size={18} /> : <Search size={18} />}
+          <span className="hidden sm:inline">{buscando ? 'Cerrar búsqueda' : 'Buscar envíos'}</span>
+        </button>
       </header>
 
       <main className="max-w-3xl mx-auto px-4 py-5 space-y-5 pb-[max(1.25rem,env(safe-area-inset-bottom))]">
+        {buscando && (
+          <section className="bg-white rounded-2xl border-2 border-forest-300 p-4 sm:p-5">
+            <div className="flex items-center gap-2 mb-3">
+              <Search size={18} className="text-forest-600" />
+              <h2 className="font-semibold text-gray-900">Buscar envíos</h2>
+            </div>
+            <input
+              value={b}
+              onChange={(e) => setB(e.target.value)}
+              autoFocus
+              inputMode="search"
+              autoCorrect="off"
+              placeholder="Proyecto, SHP-…, cliente, chofer o fecha (12/17/2026)"
+              className="w-full px-4 py-4 rounded-2xl border-2 border-gray-200 text-lg focus:border-forest-500 focus:outline-none"
+            />
+            {bDeb.length >= 2 && (
+              <div className="mt-3 space-y-2">
+                {encontrados.isLoading && <div className="flex items-center gap-2 text-gray-500 text-sm py-2"><Loader2 size={16} className="animate-spin" /> Buscando…</div>}
+                {encontrados.data?.length === 0 && <div className="text-sm text-gray-500 py-2">No hay envíos con “{bDeb}”.</div>}
+                {encontrados.data?.map((d) => <FilaDespacho key={d.id} d={d} onClick={() => abrir(d)} />)}
+              </div>
+            )}
+          </section>
+        )}
+
         {/* Nuevo despacho */}
         <section className="bg-white rounded-2xl border-2 border-gray-200 p-4 sm:p-5">
           <div className="flex items-center gap-2 mb-3">
@@ -150,6 +195,7 @@ function FilaDespacho({ d, onClick }: { d: ShippingDespachoResumen; onClick: () 
         <div className="text-xs text-gray-500 mt-0.5">
           {d.items_completos}/{d.items} ítems · {d.paquetes} paquetes · {d.paquetes_cargados}/{d.paquetes} cargados · {d.fotos} fotos
           {' · '}{new Date(cerrado && d.cerrado_at ? d.cerrado_at : d.created_at).toLocaleDateString('es-MX', { day: '2-digit', month: 'short' })}
+          {d.chofer ? ` · chofer ${d.chofer}` : ''}{cerrado ? ' · cerrado' : ''}
         </div>
       </div>
       {cerrado ? <FileText size={20} className="text-gray-400" /> : <ChevronRight size={22} className="text-gold-600" />}

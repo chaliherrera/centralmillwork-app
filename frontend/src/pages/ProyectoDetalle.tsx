@@ -19,6 +19,7 @@ import {
 } from '@/services/proyectos'
 import { materialesService } from '@/services/materiales'
 import MaterialesPorItemTab from '@/components/proyecto/MaterialesPorItemTab'
+import EnviosTab from '@/components/proyecto/EnviosTab'
 import { ordenesCompraService } from '@/services/ordenesCompra'
 import { recepcionesService } from '@/services/recepciones'
 import StatusBadge from '@/components/ui/StatusBadge'
@@ -42,7 +43,7 @@ const fmtDate = (d: string | null | undefined) => {
 }
 
 
-type TabKey = 'materialesporitem' | 'timeline' | 'porlote' | 'items' | 'ocs' | 'recepciones' | 'muestras' | 'schedule' | 'graficas'
+type TabKey = 'materialesporitem' | 'envios' | 'timeline' | 'porlote' | 'items' | 'ocs' | 'recepciones' | 'muestras' | 'schedule' | 'graficas'
 
 export default function ProyectoDetalle() {
   const { id } = useParams<{ id: string }>()
@@ -147,6 +148,7 @@ export default function ProyectoDetalle() {
       <div className="border-b border-gray-200 flex gap-1 overflow-x-auto">
         {([
           { key: 'materialesporitem', label: 'Materiales por ítem',       icon: Package },
+          { key: 'envios',      label: 'Envíos',                          icon: Truck },
           { key: 'timeline',    label: 'Línea de tiempo',                 icon: Clock },
           { key: 'porlote',     label: 'Por lote',                        icon: Layers },
           { key: 'items',       label: 'Items',                           icon: Hammer },
@@ -173,6 +175,7 @@ export default function ProyectoDetalle() {
 
       {/* ── Tab content ── */}
       {tab === 'materialesporitem' && <MaterialesPorItemTab proyectoId={proyectoId} />}
+      {tab === 'envios'      && <EnviosTab      proyectoId={proyectoId} />}
       {tab === 'timeline'    && <TimelineTab    proyectoId={proyectoId} />}
       {tab === 'porlote'     && <PorLoteTab     proyectoId={proyectoId} />}
       {tab === 'items'       && <ItemsTab       proyectoId={proyectoId} />}

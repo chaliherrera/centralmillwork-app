@@ -44,7 +44,9 @@ shippingKioskRouter.delete('/fotos/:fotoId', kioskEliminarFoto)
 export const shippingSystemRouter = Router()
 shippingSystemRouter.get('/config', configHandler)
 shippingSystemRouter.use(requireShippingFlag)
-const VER = requireRole('ADMIN', 'LOGISTICA', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'SHOP_MANAGER')
+// Documentos y fotos de los envíos: todos los que ven Proyectos (pestaña "Envíos" del
+// proyecto, pedido de Chali 2026-12-17) + Logística.
+const VER = requireRole('ADMIN', 'LOGISTICA', 'PROJECT_MANAGEMENT', 'SCHEDULER', 'SHOP_MANAGER', 'PROCUREMENT', 'ENGINEERING', 'VIEWER')
 shippingSystemRouter.get('/despachos', VER, listDespachosHandler)
 shippingSystemRouter.get('/despachos/:id', VER, getDespachoHandler)
 shippingSystemRouter.get('/despachos/:id/reporte', VER, reporteHandler)

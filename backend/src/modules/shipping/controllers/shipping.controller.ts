@@ -207,7 +207,8 @@ export async function kioskItemsSugeridos(req: Request, res: Response, next: Nex
 export async function kioskListDespachos(req: Request, res: Response, next: NextFunction) {
   try {
     const estado = req.query.estado === 'cerrado' ? 'cerrado' : req.query.estado === 'todos' ? undefined : 'en_carga'
-    res.json(await listDespachos({ estado, limit: 30 }))
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 80) : undefined
+    res.json(await listDespachos({ estado, q, limit: q ? 50 : 30 }))
   } catch (e) { next(e) }
 }
 
@@ -405,7 +406,8 @@ export async function listDespachosHandler(req: Request, res: Response, next: Ne
   try {
     const estado = req.query.estado === 'cerrado' || req.query.estado === 'en_carga' ? String(req.query.estado) : undefined
     const proyectoId = req.query.proyecto_id ? parseInt(String(req.query.proyecto_id), 10) || undefined : undefined
-    res.json(await listDespachos({ estado, proyectoId, limit: 100 }))
+    const q = typeof req.query.q === 'string' ? req.query.q.slice(0, 80) : undefined
+    res.json(await listDespachos({ estado, proyectoId, q, limit: 100 }))
   } catch (e) { next(e) }
 }
 
