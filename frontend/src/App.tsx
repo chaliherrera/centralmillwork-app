@@ -1,4 +1,4 @@
-import { Routes, Route, Navigate } from 'react-router-dom'
+import { Routes, Route, Navigate, useLocation } from 'react-router-dom'
 import { useAuth } from '@/context/AuthContext'
 import MainLayout from '@/components/layout/MainLayout'
 import Login from '@/pages/Login'
@@ -30,10 +30,12 @@ import Field from '@/pages/Field'
 import KioskApp from '@/pages/kiosk/KioskApp'
 import ClientPortal from '@/pages/portal/ClientPortal'
 import PortalConsole from '@/pages/PortalConsole'
+import FichaPaquete from '@/pages/FichaPaquete'
 import { Loader2 } from 'lucide-react'
 
 function ProtectedRoute({ children }: { children: React.ReactNode }) {
   const { user, isLoading } = useAuth()
+  const location = useLocation()
   if (isLoading) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-gray-50">
@@ -41,7 +43,8 @@ function ProtectedRoute({ children }: { children: React.ReactNode }) {
       </div>
     )
   }
-  if (!user) return <Navigate to="/login" replace />
+  // `desde`: a dónde volver después del login (ej. la ficha de un paquete abierta por QR).
+  if (!user) return <Navigate to="/login" replace state={{ desde: location.pathname + location.search }} />
   return <>{children}</>
 }
 
@@ -145,6 +148,10 @@ export default function App() {
 
       {/* Informe compartido por token — público, solo lectura, sin login */}
       <Route path="/informe/:token" element={<InformePublico />} />
+
+      {/* Ficha de un paquete de shipping: la abre el QR de la etiqueta. Con login,
+          sin el menú lateral (se mira en el teléfono). */}
+      <Route path="/p/:codigo" element={<ProtectedRoute><FichaPaquete /></ProtectedRoute>} />
 
       <Route element={<ProtectedRoute><MainLayout /></ProtectedRoute>}>
         <Route index element={<Dashboard />} />
