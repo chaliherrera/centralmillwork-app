@@ -263,26 +263,27 @@ const CSS_VENTANA = `
 .volver { font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; min-height: 100vh; box-sizing: border-box;
   display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; text-align: center; }
 .volver h1 { font-size: 26px; font-weight: 700; margin: 0; }
-.volver p { font-size: 17px; margin: 0; color: #6e6e73; }
 .volver button { font: 600 19px -apple-system, 'Helvetica Neue', Arial, sans-serif; width: 100%; max-width: 360px;
   padding: 18px; border: 0; border-radius: 14px; background: #fff; color: #1d1d1f; }
 .volver button.si { background: #0a6cdf; color: #fff; }
+.volver button.no { background: none; color: #6e6e73; font-size: 16px; font-weight: 500; padding: 12px; }
 @media screen { body { margin: 0; background: #f2f2f7; color: #1d1d1f; } }
 `
 
 /**
  * Prepara una o varias etiquetas (una por hoja) y abre el menú de impresión del iPad.
- * Llamar DENTRO del toque. Devuelve la huella de cada una para registrarla.
+ * Llamar DENTRO del toque. `alImprimir` recibe la huella de cada una para registrarla.
  *
  * Se imprime desde una ventana nueva CADA vez: Safari deja imprimir una sola vez por
  * pestaña y después bloquea ("This website has been blocked from automatically
  * printing"), y ni recargar ni "Allow" lo destraban (probado 2026-12-22, iOS 27).
- * Al cerrar el menú queda la pregunta "¿Salió?"; responder cierra la ventana.
+ * Al cerrar el menú queda "Volver al despacho", que cierra la ventana. El iPad no avisa si
+ * se imprimió o se canceló: se da por impresa salvo que se toque "No se imprimió".
  */
 export function imprimirEtiquetas(
   lista: DatosEtiqueta[],
-  alResponder?: (salio: boolean) => void,
-): { paquete_id: number; datos: HuellaEtiqueta }[] {
+  alImprimir?: (registro: { paquete_id: number; datos: HuellaEtiqueta }[]) => void,
+): void {
   document.getElementById(ID)?.remove()
   if (!document.getElementById(`${ID}-css`)) {
     const st = document.createElement('style')
@@ -306,7 +307,8 @@ export function imprimirEtiquetas(
     const limpiar = () => { div.remove(); window.removeEventListener('afterprint', limpiar) }
     window.addEventListener('afterprint', limpiar)
     window.print()
-    return registro
+    alImprimir?.(registro)
+    return
   }
   const varias = lista.length > 1
   w.document.open()
@@ -314,18 +316,23 @@ export function imprimirEtiquetas(
   w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Etiqueta</title>
 <style>${CSS}${CSS_VENTANA}</style></head><body>${div.outerHTML}
-<div class="volver"><h1>${varias ? `¿Salieron las ${lista.length} etiquetas?` : '¿Salió la etiqueta?'}</h1>
-<p>Al responder volvés al despacho.</p>
-<button type="button" class="si" onclick="window.close()">Sí, ${varias ? 'salieron' : 'salió'}</button>
-<button type="button" class="no" onclick="window.close()">No ${varias ? 'salieron' : 'salió'}</button></div></body></html>`)
+<div class="volver"><h1>${varias ? 'Etiquetas enviadas' : 'Etiqueta enviada'}</h1>
+<button type="button" class="si" onclick="window.close()">Volver al despacho</button>
+<button type="button" class="no" onclick="window.close()">No se ${varias ? 'imprimieron' : 'imprimió'}</button></div></body></html>`)
   w.document.close()
   div.remove()
-  // En captura: se registra la respuesta antes de que el onclick cierre la ventana.
-  w.document.querySelector('.si')?.addEventListener('click', () => alResponder?.(true), true)
-  w.document.querySelector('.no')?.addEventListener('click', () => alResponder?.(false), true)
+  // Una sola vez: al volver, o al cerrar la ventana a mano. En captura, antes del onclick que la cierra.
+  let listo = false
+  const terminar = (impresa: boolean) => {
+    if (listo) return
+    listo = true
+    if (impresa) alImprimir?.(registro)
+  }
+  w.document.querySelector('.si')?.addEventListener('click', () => terminar(true), true)
+  w.document.querySelector('.no')?.addEventListener('click', () => terminar(false), true)
+  w.addEventListener('pagehide', () => terminar(true))
   w.focus()
   w.print()
-  return registro
 }
 
 /** Una sola etiqueta. */
