@@ -36,8 +36,10 @@ type RegistroEtiquetas = { paquete_id: number; datos: HuellaEtiqueta }[]
  * que tapa la pantalla): en el iPad la pantalla no se redibuja hasta el próximo toque
  * después del menú de impresión, y un aviso flotante aparecía recién al volver a tocar
  * "Imprimir" — antes de imprimir (Chali 21-12). En la tarjeta no molesta aparezca cuando aparezca.
+ * Desde 22-12 se responde en la ventana de impresión; la de la tarjeta queda de respaldo
+ * (si se cierra esa ventana a mano sin responder).
  */
-type ConfirmarImpresion = { pendientes: RegistroEtiquetas | null; pedir: (r: RegistroEtiquetas) => void; responder: (salio: boolean) => void }
+type ConfirmarImpresion = { pendientes: RegistroEtiquetas | null; pedir: (r: RegistroEtiquetas) => void; responder: (salio: boolean, r?: RegistroEtiquetas) => void }
 const ConfirmarImpresionCtx = createContext<ConfirmarImpresion>({ pendientes: null, pedir: () => {}, responder: () => {} })
 
 /** "1" → "01", como el formulario. */
@@ -54,6 +56,7 @@ export default function KioskDespacho() {
 
   const [vista, setVista] = useState<Vista | null>(null)
   const [porConfirmar, setPorConfirmar] = useState<RegistroEtiquetas | null>(null)
+  const respondidas = useRef(new WeakSet<RegistroEtiquetas>())
 
   // Corregir algo de un envío ya firmado borra la firma (hay que volver a firmar): avisarlo.
   const firmaPrevia = useRef<string | null | undefined>(undefined)
@@ -116,10 +119,12 @@ export default function KioskDespacho() {
     <ConfirmarImpresionCtx.Provider value={{
       pendientes: porConfirmar,
       pedir: setPorConfirmar,
-      responder: (salio) => {
-        const r = porConfirmar
-        setPorConfirmar(null)
-        if (salio && r) shippingEtiquetas.registrar(r).then(refrescar).catch(() => null)
+      responder: (salio, registro) => {
+        const r = registro ?? porConfirmar
+        if (!r || respondidas.current.has(r)) return // ya contestada en el otro lado: no registrar dos veces
+        respondidas.current.add(r)
+        setPorConfirmar((actual) => (actual === r ? null : actual))
+        if (salio) shippingEtiquetas.registrar(r).then(refrescar).catch(() => null)
       },
     }}>
     <div className="apple-ui min-h-[100dvh] bg-[#f2f2f7] flex flex-col" style={{ '--hdr': `${altoHeader}px` } as React.CSSProperties}>
@@ -1169,12 +1174,13 @@ function estadoEtiqueta(d: ShippingDespacho, item: ShippingItem, p: ShippingPaqu
 /** Abre el menú de impresión (dentro del toque) y después registra lo impreso. */
 function useImprimir() {
   const d = useContext(DespachoCtx)
-  const { pedir } = useContext(ConfirmarImpresionCtx)
+  const { pedir, responder } = useContext(ConfirmarImpresionCtx)
   return (lista: DatosEtiqueta[]) => {
     if (!d || !lista.length) return
     // Se marca "impresa" recién cuando el encargado confirma que salió (el iPad no
     // distingue imprimir de cancelar). La pregunta se pide DESPUÉS del menú de impresión.
-    pedir(imprimirEtiquetas(lista))
+    const registro: RegistroEtiquetas = imprimirEtiquetas(lista, (salio) => responder(salio, registro))
+    pedir(registro)
   }
 }
 
