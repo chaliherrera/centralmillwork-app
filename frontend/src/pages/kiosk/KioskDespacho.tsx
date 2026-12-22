@@ -1,3 +1,4 @@
+import { flushSync } from 'react-dom'
 import { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
@@ -1170,7 +1171,8 @@ function useImprimir() {
     if (!d || !lista.length) return
     // Se marca "impresa" recién cuando el encargado confirma que salió (el iPad no
     // distingue imprimir de cancelar).
-    confirmar(imprimirEtiquetas(lista))
+    // flushSync: el aviso queda dibujado antes de abrir el menú de impresión (no sale en la hoja: @media print lo oculta).
+    imprimirEtiquetas(lista, (r) => flushSync(() => confirmar(r)))
   }
 }
 
