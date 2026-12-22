@@ -6,6 +6,7 @@ import clsx from 'clsx'
 import {
   ArrowLeft, Plus, Check, CheckCircle2, Circle, Truck, Package, Loader2, Trash2,
   RotateCcw, FileText, Lock, AlertTriangle, ChevronDown, Camera, ClipboardCheck, PenLine,
+  Pencil, ArrowUp, ArrowDown, ArrowRightLeft,
 } from 'lucide-react'
 import { kioskShipping } from '@/services/kioskShipping'
 import { FotoBoton, FotoGrid } from '@/components/kiosk/shipping/Fotos'
@@ -177,6 +178,7 @@ export default function KioskDespacho() {
               <ItemEditor
                 key={itemSel.id}
                 item={itemSel}
+                otrosItems={d.items.filter((x) => x.id !== itemSel.id)}
                 onCambio={refrescar}
                 onTerminado={async () => {
                   const nuevo = await qc.fetchQuery({ queryKey: key, queryFn: () => kioskShipping.despacho(id) })
@@ -342,8 +344,11 @@ function NuevoItem({ d, onCreado, onIrCarga }: { d: ShippingDespacho; onCreado: 
 
 // ─── 1 · Editor de ítem (paquetes) ───────────────────────────────────────────
 
-function ItemEditor({ item, onCambio, onTerminado }: { item: ShippingItem; onCambio: () => Promise<unknown>; onTerminado: () => void }) {
+function ItemEditor({ item, otrosItems, onCambio, onTerminado }: {
+  item: ShippingItem; otrosItems: ShippingItem[]; onCambio: () => Promise<unknown>; onTerminado: () => void
+}) {
   const [agregando, setAgregando] = useState(item.paquetes.length === 0)
+  const [editandoItem, setEditandoItem] = useState(false)
   const [ultimo, setUltimo] = useState<number | null>(null)
   const [terminando, setTerminando] = useState(false)
 
@@ -374,21 +379,29 @@ function ItemEditor({ item, onCambio, onTerminado }: { item: ShippingItem; onCam
 
   return (
     <div className="space-y-4">
+      {editandoItem ? (
+        <EditarItemForm item={item} onListo={async (cambio) => { setEditandoItem(false); if (cambio) await onCambio() }} />
+      ) : (
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
           <h1 className="text-2xl font-bold text-gray-900">Ítem {itemLabel(item.numero_item)}</h1>
           <p className="text-gray-500">{item.nombre_item ? `${item.nombre_item} · ` : ''}{item.paquetes.length} paquete{item.paquetes.length === 1 ? '' : 's'}</p>
         </div>
+        <button onClick={() => setEditandoItem(true)} className="p-2.5 rounded-xl text-gray-400 hover:text-forest-700 hover:bg-forest-50" aria-label="Corregir número o nombre del ítem"><Pencil size={20} /></button>
         {item.completo
           ? <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-sm font-semibold"><Lock size={14} /> Terminado</span>
           : <button onClick={borrarItem} className="p-2.5 rounded-xl text-gray-400 hover:text-red-600 hover:bg-red-50" aria-label="Borrar ítem"><Trash2 size={20} /></button>}
       </div>
+      )}
 
       <div className="space-y-3">
-        {item.paquetes.map((p) => (
+        {item.paquetes.map((p, idx) => (
           <FilaPaquete
             key={p.id}
             p={p}
+            esPrimero={idx === 0}
+            esUltimo={idx === item.paquetes.length - 1}
+            destinos={otrosItems.filter((x) => !x.completo)}
             bloqueado={item.completo}
             mostrarTotal={item.completo}
             destacar={p.id === ultimo}
@@ -438,10 +451,14 @@ function ItemEditor({ item, onCambio, onTerminado }: { item: ShippingItem; onCam
   )
 }
 
-function FilaPaquete({ p, bloqueado, mostrarTotal, destacar, onCambio }: {
-  p: ShippingPaquete; bloqueado: boolean; mostrarTotal: boolean; destacar: boolean; onCambio: () => Promise<unknown>
+function FilaPaquete({ p, esPrimero, esUltimo, destinos, bloqueado, mostrarTotal, destacar, onCambio }: {
+  p: ShippingPaquete; esPrimero: boolean; esUltimo: boolean; destinos: ShippingItem[]
+  bloqueado: boolean; mostrarTotal: boolean; destacar: boolean; onCambio: () => Promise<unknown>
 }) {
   const [subiendo, setSubiendo] = useState(false)
+  const [editando, setEditando] = useState(false)
+  const [moviendo, setMoviendo] = useState(false)
+  const [ocupado, setOcupado] = useState(false)
   const [cambiandoQc, setCambiandoQc] = useState(false)
   const listo = p.qc && p.fotos.length > 0
   const [abierta, setAbierta] = useState(!listo)
@@ -471,6 +488,16 @@ function FilaPaquete({ p, bloqueado, mostrarTotal, destacar, onCambio }: {
     await kioskShipping.eliminarPaquete(p.id).catch(() => null)
     await onCambio()
   }
+  const correr = async (accion: () => Promise<unknown>, ok?: string) => {
+    setOcupado(true)
+    try { await accion(); if (ok) toast.success(ok); await onCambio() } catch { /* toast del interceptor */ } finally { setOcupado(false) }
+  }
+  const ordenar = (dir: 'arriba' | 'abajo') => correr(() => kioskShipping.ordenPaquete(p.id, dir))
+  const mover = (it: ShippingItem) => {
+    if (!confirm(`¿Mover el paquete “${p.descripcion}” (con sus fotos) al ítem ${itemLabel(it.numero_item)}?\n\nLa numeración "n de N" de los dos ítems cambia.`)) return
+    setMoviendo(false)
+    void correr(() => kioskShipping.moverPaquete(p.id, it.id), `Paquete movido al ítem ${itemLabel(it.numero_item)}`)
+  }
 
   return (
     <div className={clsx('bg-white rounded-2xl border-2 overflow-hidden', listo ? 'border-gray-200' : 'border-amber-300', destacar && !listo && 'ring-4 ring-gold-300/50')}>
@@ -493,7 +520,37 @@ function FilaPaquete({ p, bloqueado, mostrarTotal, destacar, onCambio }: {
 
       {abierta && (
         <div className="px-4 pb-4 space-y-3 border-t border-gray-100 pt-3">
+          {editando ? (
+            <EditarPaqueteForm p={p} onListo={async (cambio) => { setEditando(false); if (cambio) await onCambio() }} />
+          ) : (<>
           {p.notas && <p className="text-sm text-gray-600 italic">{p.notas}</p>}
+          <button type="button" onClick={() => setEditando(true)}
+            className="w-full py-3 rounded-xl border-2 border-gray-200 bg-white text-gray-700 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
+            <Pencil size={17} /> Corregir descripción, cantidad o notas
+          </button>
+          {!bloqueado && (
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="text-sm text-gray-500 mr-auto">Orden y ubicación</span>
+              <button type="button" disabled={ocupado || esPrimero} onClick={() => void ordenar('arriba')}
+                className="h-11 w-11 rounded-xl border-2 border-gray-200 bg-white text-gray-700 flex items-center justify-center disabled:opacity-30" aria-label="Subir un lugar"><ArrowUp size={18} /></button>
+              <button type="button" disabled={ocupado || esUltimo} onClick={() => void ordenar('abajo')}
+                className="h-11 w-11 rounded-xl border-2 border-gray-200 bg-white text-gray-700 flex items-center justify-center disabled:opacity-30" aria-label="Bajar un lugar"><ArrowDown size={18} /></button>
+              <button type="button" disabled={ocupado || destinos.length === 0} onClick={() => setMoviendo((v) => !v)}
+                className="h-11 px-3 rounded-xl border-2 border-gray-200 bg-white text-gray-700 font-semibold text-sm inline-flex items-center gap-1.5 disabled:opacity-30">
+                <ArrowRightLeft size={16} /> Mover a otro ítem
+              </button>
+              {moviendo && (
+                <div className="w-full grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
+                  {destinos.map((it) => (
+                    <button key={it.id} type="button" onClick={() => mover(it)}
+                      className="py-3 px-2 rounded-xl border-2 border-forest-300 bg-forest-50 text-forest-800 font-semibold text-sm truncate">
+                      Ítem {itemLabel(it.numero_item)}{it.nombre_item ? ` · ${it.nombre_item}` : ''}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
+          )}
           {!bloqueado && (
             <button
               type="button"
@@ -523,8 +580,99 @@ function FilaPaquete({ p, bloqueado, mostrarTotal, destacar, onCambio }: {
               </button>
             </div>
           )}
+          </>)}
         </div>
       )}
+    </div>
+  )
+}
+
+/** Corrige el texto de un paquete. Vale aunque el ítem ya esté terminado y cargado. */
+function EditarPaqueteForm({ p, onListo }: { p: ShippingPaquete; onListo: (cambio: boolean) => void }) {
+  const [descripcion, setDescripcion] = useState(p.descripcion)
+  const [cantidad, setCantidad] = useState(p.cantidad)
+  const [notas, setNotas] = useState(p.notas ?? '')
+  const [guardando, setGuardando] = useState(false)
+  const guardar = async () => {
+    if (!descripcion.trim()) { toast.error('Falta la descripción'); return }
+    setGuardando(true)
+    try {
+      await kioskShipping.actualizarPaquete(p.id, { descripcion: descripcion.trim(), cantidad, notas: notas.trim() || null })
+      toast.success('Paquete corregido')
+      onListo(true)
+    } catch { /* toast del interceptor */ } finally { setGuardando(false) }
+  }
+  return (
+    <div className="space-y-3">
+      <label className="block">
+        <span className="text-sm font-semibold text-gray-700">Descripción / contenido</span>
+        <input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} maxLength={500}
+          className="mt-1 w-full px-4 py-3 rounded-xl border-2 border-gray-200 text-lg focus:border-forest-500 outline-none" />
+      </label>
+      <div className="flex items-end gap-3">
+        <div>
+          <span className="text-sm font-semibold text-gray-700">Cantidad</span>
+          <div className="mt-1 flex items-stretch h-12 rounded-xl border-2 border-gray-200 overflow-hidden bg-white">
+            <button type="button" onClick={() => setCantidad((c) => Math.max(1, c - 1))} className="px-3 text-xl font-bold text-gray-500 active:bg-gray-100">−</button>
+            <input type="number" inputMode="numeric" value={cantidad} min={1} max={9999}
+              onChange={(e) => setCantidad(Math.min(9999, Math.max(1, Number(e.target.value) || 1)))}
+              className="w-16 text-center text-lg font-semibold outline-none" />
+            <button type="button" onClick={() => setCantidad((c) => Math.min(9999, c + 1))} className="px-3 text-xl font-bold text-gray-500 active:bg-gray-100">+</button>
+          </div>
+        </div>
+      </div>
+      <label className="block">
+        <span className="text-sm font-semibold text-gray-700">Notas <span className="font-normal text-gray-400">(opcional)</span></span>
+        <input value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={500}
+          className="mt-1 w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-forest-500 outline-none" />
+      </label>
+      <div className="flex gap-2">
+        <button type="button" onClick={() => onListo(false)} className="px-5 py-3 rounded-xl border-2 border-gray-200 text-gray-600 font-semibold">Cancelar</button>
+        <button type="button" onClick={() => void guardar()} disabled={guardando}
+          className="flex-1 py-3 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
+          {guardando ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />} Guardar
+        </button>
+      </div>
+    </div>
+  )
+}
+
+/** Corrige número y nombre del ítem (aunque esté terminado). */
+function EditarItemForm({ item, onListo }: { item: ShippingItem; onListo: (cambio: boolean) => void }) {
+  const [numero, setNumero] = useState(item.numero_item)
+  const [nombre, setNombre] = useState(item.nombre_item ?? '')
+  const [guardando, setGuardando] = useState(false)
+  const guardar = async () => {
+    if (!numero.trim()) { toast.error('Falta el número de ítem'); return }
+    setGuardando(true)
+    try {
+      await kioskShipping.editarItem(item.id, { numero_item: numero.trim(), nombre_item: nombre.trim() || null })
+      toast.success('Ítem corregido')
+      onListo(true)
+    } catch { /* toast del interceptor (ej. número repetido) */ } finally { setGuardando(false) }
+  }
+  return (
+    <div className="bg-white rounded-2xl border-2 border-forest-200 p-4 space-y-3">
+      <p className="font-semibold text-gray-900">Corregir ítem {itemLabel(item.numero_item)}</p>
+      <div className="grid grid-cols-[7rem_1fr] gap-3">
+        <label className="block">
+          <span className="text-sm font-semibold text-gray-700">Número</span>
+          <input value={numero} onChange={(e) => setNumero(e.target.value)} maxLength={40}
+            className="mt-1 w-full px-3 py-3 rounded-xl border-2 border-gray-200 text-lg font-semibold focus:border-forest-500 outline-none" />
+        </label>
+        <label className="block">
+          <span className="text-sm font-semibold text-gray-700">Nombre <span className="font-normal text-gray-400">(opcional)</span></span>
+          <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={200}
+            className="mt-1 w-full px-3 py-3 rounded-xl border-2 border-gray-200 text-lg focus:border-forest-500 outline-none" />
+        </label>
+      </div>
+      <div className="flex gap-2">
+        <button type="button" onClick={() => onListo(false)} className="px-5 py-3 rounded-xl border-2 border-gray-200 text-gray-600 font-semibold">Cancelar</button>
+        <button type="button" onClick={() => void guardar()} disabled={guardando}
+          className="flex-1 py-3 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
+          {guardando ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />} Guardar
+        </button>
+      </div>
     </div>
   )
 }
