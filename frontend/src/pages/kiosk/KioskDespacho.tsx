@@ -32,7 +32,7 @@ const DespachoCtx = createContext<ShippingDespacho | null>(null)
 
 /** Etiquetas mandadas a imprimir que esperan "¿salieron?" (el iPad no avisa si se canceló). */
 type RegistroEtiquetas = { paquete_id: number; datos: HuellaEtiqueta }[]
-const ConfirmarImpresionCtx = createContext<(r: RegistroEtiquetas) => void>(() => {})
+const ConfirmarImpresionCtx = createContext<(r: RegistroEtiquetas | null) => void>(() => {})
 
 /** "1" → "01", como el formulario. */
 const itemLabel = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
@@ -1171,8 +1171,9 @@ function useImprimir() {
     if (!d || !lista.length) return
     // Se marca "impresa" recién cuando el encargado confirma que salió (el iPad no
     // distingue imprimir de cancelar).
-    // flushSync: el aviso queda dibujado antes de abrir el menú de impresión (no sale en la hoja: @media print lo oculta).
-    imprimirEtiquetas(lista, (r) => flushSync(() => confirmar(r)))
+    // El "¿Salió?" queda dibujado (flushSync) antes de abrir el menú de Compartir → Imprimir;
+    // si el encargado cierra el menú sin imprimir, el aviso se va solo.
+    imprimirEtiquetas(lista, (r) => flushSync(() => confirmar(r)), () => confirmar(null))
   }
 }
 

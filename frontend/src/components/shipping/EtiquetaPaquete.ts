@@ -1,12 +1,9 @@
 // Etiqueta de un paquete del despacho (Chali 2026-12-21): 4" × 6", texto + QR, para la
 // impresora de etiquetas por AirPrint (Rollo Wireless) desde el iPad del kiosko.
 //
-// Por qué así: una página web no puede mandar a imprimir sola (Apple siempre muestra el
-// menú de impresión), así que se usa window.print() del navegador. Para que imprima SOLO
-// las etiquetas, se agrega un bloque al <body> que en pantalla no se ve y, al imprimir, es
-// lo único visible (el resto de la app se oculta con @media print). No pide nada al
-// servidor antes de imprimir: todo sale del despacho ya cargado → window.print() se llama
-// dentro del mismo toque, que es lo que Safari exige.
+// Cómo imprime: se arma un PDF de 4×6 en el mismo iPad (sin pedir nada al servidor) y se
+// abre el menú de Compartir → Imprimir. Antes se imprimía la página web, pero Safari le
+// agrega URL, fecha y márgenes, y en el rollo corría la etiqueta (21-12, captura de Chali).
 //
 //   · Código fijo del paquete (P-000123): sale del id, nunca cambia.
 //   · QR: abre la ficha del paquete en la web (/p/P-000123, pide login).
@@ -16,6 +13,7 @@
 // obra) con solo armar un DatosEtiqueta.
 
 import QRCode from 'qrcode'
+import jsPDF from 'jspdf'
 
 export interface DatosEtiqueta {
   paqueteId: number
@@ -45,10 +43,8 @@ export interface HuellaEtiqueta {
   cantidad: number
 }
 
-const ID = 'cm-etiqueta-print'
 const TZ = 'America/Chicago'
 
-const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 const itemLabel = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
 
 /** id 123 → "P-000123" (igual que el backend). */
@@ -106,191 +102,220 @@ export function cambiosDesdeImpresion(impresa: Partial<HuellaEtiqueta> | null | 
     .map((k) => NOMBRES[k])
 }
 
-/** QR como SVG (sincrónico, para poder imprimir dentro del mismo toque). */
-function qrSvg(texto: string): string {
-  const { modules } = QRCode.create(texto, { errorCorrectionLevel: 'M' })
-  const n = modules.size
-  const q = 2 // margen (quiet zone) en módulos
-  let d = ''
-  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (modules.get(y, x)) d += `M${x + q} ${y + q}h1v1h-1z`
-  const t = n + q * 2
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`
+// ─── PDF 4" × 6" ────────────────────────────────────────────────────────────
+// La etiqueta se dibuja como PDF (jsPDF, sincrónico) en vez de imprimir la página:
+// Safari en el iPad agrega URL, fecha y márgenes propios al imprimir una página web,
+// y en el rollo 4×6 eso corría/cortaba la etiqueta. Un PDF del tamaño exacto lo
+// imprime AirPrint centrado y sin agregados.
+
+const W = 288, H = 432          // 4in × 6in en puntos
+const MX = 13, MT = 12, MB = 12 // márgenes
+const CW = W - MX * 2           // ancho útil
+const CAP = 0.72                // alto de mayúsculas de Helvetica (fracción del tamaño)
+const QR = 86.4                 // 1.2in
+
+/** jsPDF con fuentes estándar solo dibuja Latin-1: se normaliza el resto. */
+const limpio = (s: string | null | undefined) =>
+  (s ?? '').normalize('NFC')
+    .replace(/[‘’‚′]/g, "'").replace(/[“”„″]/g, '"').replace(/[–—−]/g, '-').replace(/…/g, '...')
+    .replace(/[^\x20-\x7E\u00A0-\u00FF]/g, '?').replace(/\s+/g, ' ').trim()
+
+type Fuente = ['helvetica' | 'courier', 'normal' | 'bold']
+const HB: Fuente = ['helvetica', 'bold'], HN: Fuente = ['helvetica', 'normal'], CB: Fuente = ['courier', 'bold']
+
+function ancho(doc: jsPDF, t: string, f: Fuente, pt: number): number {
+  doc.setFont(f[0], f[1]); doc.setFontSize(pt)
+  return doc.getTextWidth(t)
 }
 
-const CSS = `
-#${ID} { display: none; }
-@media print {
-  @page { size: 4in 6in; margin: 0; }
-  html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
-  body > *:not(#${ID}) { display: none !important; }
-  #${ID} { display: block !important; }
-  #${ID} .et { break-after: page; page-break-after: always; }
-  #${ID} .et:last-child { break-after: auto; page-break-after: auto; }
-}
-#${ID} .et { box-sizing: border-box; width: 4in; height: 6in; padding: 0.16in 0.18in; overflow: hidden;
-  font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; color: #000; display: flex; flex-direction: column; }
-#${ID} .top { display: flex; justify-content: space-between; align-items: baseline; font-size: 9pt; font-weight: 700;
-  letter-spacing: .06em; border-bottom: 2px solid #000; padding-bottom: 3pt; }
-#${ID} .k { font-size: 7.5pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-#${ID} .proy { margin-top: 6pt; }
-#${ID} .cod { font-size: 30pt; font-weight: 800; line-height: 1; }
-#${ID} .nom { font-size: 11pt; font-weight: 600; margin-top: 2pt; line-height: 1.15; }
-#${ID} .cli { font-size: 9pt; margin-top: 1pt; }
-#${ID} .dir { font-size: 9pt; margin-top: 5pt; line-height: 1.2; }
-#${ID} .item { margin-top: 8pt; border-top: 3px solid #000; padding-top: 5pt; display: flex; align-items: stretch; gap: 8pt; }
-#${ID} .item .nbox { flex: none; display: flex; flex-direction: column; align-items: stretch; }
-#${ID} .item .lbl { display: block; white-space: nowrap; font-weight: 800; line-height: 1; letter-spacing: 0; }
-#${ID} .item .lbl span { display: inline-block; }
-#${ID} .item .n { font-size: 46pt; font-weight: 800; line-height: .95; white-space: nowrap; text-align: center; }
-#${ID} .item .nn { flex: 1; min-width: 0; font-weight: 700; line-height: 1.1; overflow: hidden; display: flex; align-items: center; overflow-wrap: normal; word-break: normal; hyphens: none; }
-#${ID} .paq { margin-top: 6pt; border: 3px solid #000; border-radius: 6pt; text-align: center; padding: 4pt 0 6pt; }
-#${ID} .paq .v { font-size: 40pt; font-weight: 800; line-height: 1; }
-#${ID} .cont { margin-top: 5pt; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#${ID} .cont .t { flex: 1; min-height: 0; overflow: hidden; font-weight: 700; line-height: 1.1; margin-top: 2pt; overflow-wrap: normal; word-break: normal; hyphens: none; }
-#${ID} .pie { display: flex; align-items: stretch; border-top: 2px solid #000; padding-top: 4pt; gap: 8pt; height: 1.2in; box-sizing: content-box; }
-#${ID} .pie .dat { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; font-weight: 800; }
-#${ID} .pie .dat > div { white-space: nowrap; line-height: 1; overflow: hidden; }
-#${ID} .pie .pc { font-family: ui-monospace, Menlo, monospace; height: 40%; }
-#${ID} .pie .q, #${ID} .pie .f { height: 26%; }
-#${ID} .qr { flex: none; width: 1.2in; height: 1.2in; }
-#${ID} .qr svg { width: 1.2in; height: 1.2in; display: block; }
-`
-
-function html(e: DatosEtiqueta): string {
-  const fecha = e.fecha ?? new Date().toLocaleDateString('en-US', { timeZone: TZ, month: '2-digit', day: '2-digit', year: 'numeric' })
-  return `
-<div class="et">
-  <div class="top"><span>CENTRAL MILLWORK</span><span>${esc(e.numeroEnvio)}</span></div>
-  <div class="proy">
-    <div class="k">Project</div>
-    <div class="cod">${esc(e.proyectoCodigo)}</div>
-    <div class="nom">${esc(e.proyectoNombre)}</div>
-    ${e.cliente ? `<div class="cli">${esc(e.cliente)}</div>` : ''}
-    ${e.direccion ? `<div class="dir"><span class="k">Ship to </span>${esc(e.direccion)}</div>` : ''}
-  </div>
-  <div class="item">
-    <div class="nbox"><div class="lbl"><span>ITEM</span></div><div class="n">${esc(itemLabel(e.numeroItem))}</div></div>
-    ${e.nombreItem ? `<div class="nn"><span>${esc(e.nombreItem)}</span></div>` : ''}
-  </div>
-  <div class="paq"><div class="k">Package</div><div class="v">${e.paquete} OF ${e.totalPaquetes}</div></div>
-  <div class="cont"><div class="k">Contents</div><div class="t">${esc(e.descripcion)}</div></div>
-  <div class="pie">
-    <div class="dat">
-      <div class="pc"><span>${codigoPaquete(e.paqueteId)}</span></div>
-      <div class="q"><span>QTY: ${e.cantidad}</span></div>
-      <div class="f"><span>${esc(fecha)}</span></div>
-    </div>
-    <div class="qr">${qrSvg(urlFicha(e.paqueteId))}</div>
-  </div>
-</div>`
+/** Tamaño para que una línea entre en `w` (sin pasar `max`). */
+const tamLinea = (doc: jsPDF, t: string, f: Fuente, w: number, max: number) => {
+  const a = ancho(doc, t, f, 100)
+  return a ? Math.min(max, (100 * w) / a) : max
 }
 
-// ─── Ajuste del texto al espacio (Chali 2026-12-21) ─────────────────────────
-// Para que en las fotos del camión se lea todo: cada dato crece hasta llenar su
-// recuadro. Se mide con el navegador antes de imprimir (el bloque se muestra fuera
-// de pantalla un instante).
+/** Una línea; si ni al mínimo entra, se corta con "…". */
+function linea(doc: jsPDF, t: string, f: Fuente, x: number, base: number, w: number, max: number, min = 6,
+  align: 'left' | 'center' | 'right' = 'left') {
+  let pt = Math.max(min, tamLinea(doc, t, f, w, max))
+  let s = t
+  doc.setFont(f[0], f[1]); doc.setFontSize(pt)
+  while (s.length > 1 && doc.getTextWidth(s) > w) s = s.slice(0, -2) + '…'
+  doc.text(s, align === 'center' ? x + w / 2 : align === 'right' ? x + w : x, base, { align })
+  return pt
+}
 
-/** Mayor tamaño (pt) con el que `el` entra en su caja sin desbordar. */
-function ajustar(el: HTMLElement, min: number, max: number) {
-  let lo = min, hi = max
-  for (let i = 0; i < 14; i++) {
-    const mid = (lo + hi) / 2
-    el.style.fontSize = `${mid}pt`
-    if (el.scrollWidth <= el.clientWidth + 0.5 && el.scrollHeight <= el.clientHeight + 0.5) lo = mid
-    else hi = mid
+/** Parte en líneas por palabra; null si alguna palabra sola no entra a lo ancho. */
+function envolver(doc: jsPDF, t: string, f: Fuente, pt: number, w: number): string[] | null {
+  doc.setFont(f[0], f[1]); doc.setFontSize(pt)
+  const out: string[] = []
+  let cur = ''
+  for (const p of t.split(' ')) {
+    if (doc.getTextWidth(p) > w) return null
+    const prueba = cur ? `${cur} ${p}` : p
+    if (doc.getTextWidth(prueba) <= w) cur = prueba
+    else { out.push(cur); cur = p }
   }
-  el.style.fontSize = `${lo}pt`
-}
-
-/** Texto de una línea que llena el ancho de su caja (y no pasa su alto). */
-function llenarLinea(caja: HTMLElement, max: number) {
-  const span = caja.firstElementChild as HTMLElement | null
-  if (!span) return
-  caja.style.fontSize = '20pt'
-  const w = span.getBoundingClientRect().width
-  if (!w) return
-  const porAncho = 20 * caja.clientWidth / w
-  const porAlto = caja.clientHeight ? caja.clientHeight / 1.0 * 0.75 : max // px → pt aprox (1px = .75pt)
-  caja.style.fontSize = `${Math.min(porAncho, porAlto, max)}pt`
-}
-
-function ajustarEtiqueta(et: HTMLElement) {
-  // "ITEM" exactamente del ancho del número (misma proporción, también con 1 dígito).
-  const nbox = et.querySelector<HTMLElement>('.nbox')
-  const lbl = et.querySelector<HTMLElement>('.lbl')
-  const span = lbl?.firstElementChild as HTMLElement | null
-  const n = et.querySelector<HTMLElement>('.item .n')
-  if (nbox && lbl && span && n) {
-    lbl.style.fontSize = '1pt'                      // que no ensanche la caja al medir
-    // Números largos o con letras ("REC-101-A"): el número se achica para no pasar
-    // del 45% del ancho, así no se come el resto de la etiqueta.
-    const maxAncho = et.clientWidth * 0.45
-    const anchoN = nbox.getBoundingClientRect().width
-    if (anchoN > maxAncho) n.style.fontSize = `${46 * maxAncho / anchoN}pt`
-    const ancho = nbox.getBoundingClientRect().width // = ancho del número
-    lbl.style.fontSize = '20pt'
-    const w = span.getBoundingClientRect().width
-    // ITEM = ancho exacto del número (tope 26 pt para números muy anchos).
-    if (w) lbl.style.fontSize = `${Math.min(20 * ancho / w, 26)}pt`
-  }
-  // Nombre del ítem: todo el espacio a la derecha del número.
-  // El alto queda FIJO al del recuadro del número: si no, la caja crece con el texto,
-  // "siempre entra" y el nombre se agranda hasta empujar el QR fuera de la etiqueta
-  // (pasó en el iPad con "Reception desk", partido en "Recept / ion / desk").
-  // Las palabras no se parten: si una no entra a lo ancho, se achica la letra.
-  const nn = et.querySelector<HTMLElement>('.nn')
-  if (nn) {
-    const alto = nbox ? nbox.getBoundingClientRect().height : 0
-    if (alto) { nn.style.height = `${alto}px`; nn.style.maxHeight = `${alto}px` }
-    ajustar(nn, 8, 34)   // tope 34 pt (pedido de Chali 21-12): nunca más grande que esto
-  }
-  // Contenido: la mayor parte del espacio debajo de PACKAGE.
-  const t = et.querySelector<HTMLElement>('.cont .t')
-  if (t) ajustar(t, 10, 120)
-  // Código, cantidad y fecha: el espacio a la izquierda del QR.
-  et.querySelectorAll<HTMLElement>('.pie .dat > div').forEach((c) => llenarLinea(c, 72))
-  // Red de seguridad: si algo igual se pasa del alto de la etiqueta, achicar nombre
-  // y contenido hasta que el pie (código + QR) quede entero adentro.
-  for (let i = 0; i < 20 && et.scrollHeight > et.clientHeight + 0.5; i++) {
-    for (const el of [nn, t]) if (el) el.style.fontSize = `${Math.max(6, parseFloat(el.style.fontSize || '12') * 0.9)}pt`
-  }
-  // Una palabra que ni al mínimo entra a lo ancho: recién ahí se permite partirla.
-  for (const el of [nn, t]) if (el && el.scrollWidth > el.clientWidth + 0.5) el.style.overflowWrap = 'anywhere'
+  if (cur) out.push(cur)
+  return out
 }
 
 /**
- * Prepara una o varias etiquetas (una por hoja) y abre el menú de impresión del iPad.
- * Llamar DENTRO del toque. Devuelve la huella de cada una para registrarla.
+ * Texto que LLENA un rectángulo (el más grande que entra, entre min y max), sin partir
+ * palabras. Nunca se sale de la caja: si ni al mínimo entra, se parte y se recortan líneas.
+ */
+function bloque(doc: jsPDF, t: string, f: Fuente, x: number, y: number, w: number, h: number,
+  min: number, max: number, centrarV = false) {
+  if (!t) return
+  const LH = 1.08
+  let pt = max, lineas: string[] | null = null
+  for (; pt >= min; pt -= 0.5) {
+    const l = envolver(doc, t, f, pt, w)
+    if (l && (l.length - 1) * pt * LH + pt * CAP <= h) { lineas = l; break }
+  }
+  if (!lineas) {
+    pt = min
+    doc.setFont(f[0], f[1]); doc.setFontSize(pt)
+    lineas = (doc.splitTextToSize(t, w) as string[]).slice(0, Math.max(1, Math.floor((h - pt * CAP) / (pt * LH)) + 1))
+  }
+  const alto = (lineas.length - 1) * pt * LH + pt * CAP
+  const y0 = centrarV ? y + (h - alto) / 2 : y
+  doc.setFont(f[0], f[1]); doc.setFontSize(pt)
+  lineas.forEach((l, i) => doc.text(l, x, y0 + pt * CAP + i * pt * LH))
+}
+
+function qr(doc: jsPDF, texto: string, x: number, y: number, lado: number) {
+  const { modules } = QRCode.create(texto, { errorCorrectionLevel: 'M' })
+  const n = modules.size, q = 1
+  const m = lado / (n + q * 2)
+  doc.setFillColor(0, 0, 0)
+  for (let r = 0; r < n; r++) {
+    let c = 0
+    while (c < n) {
+      if (!modules.get(r, c)) { c++; continue }
+      const ini = c
+      while (c < n && modules.get(r, c)) c++
+      doc.rect(x + (ini + q) * m, y + (r + q) * m, (c - ini) * m + 0.05, m + 0.05, 'F')
+    }
+  }
+}
+
+const etiqueta = (s: string) => s.toUpperCase()
+
+function dibujar(doc: jsPDF, e: DatosEtiqueta) {
+  const fecha = e.fecha ?? new Date().toLocaleDateString('en-US', { timeZone: TZ, month: '2-digit', day: '2-digit', year: 'numeric' })
+  doc.setTextColor(0, 0, 0); doc.setDrawColor(0, 0, 0)
+  let y = MT
+
+  // Encabezado
+  ancho(doc, '', HB, 9)
+  doc.text('CENTRAL MILLWORK', MX, y + 9 * CAP)
+  doc.text(limpio(e.numeroEnvio), W - MX, y + 9 * CAP, { align: 'right' })
+  y += 11; doc.setLineWidth(1.5); doc.line(MX, y, W - MX, y); y += 6
+
+  // Proyecto
+  ancho(doc, '', HB, 7.5); doc.text(etiqueta('Project'), MX, y + 7.5 * CAP); y += 9
+  const pc = linea(doc, limpio(e.proyectoCodigo), HB, MX, y + 30 * CAP, CW, 30)
+  y += Math.max(pc, 18) * CAP + 5
+  linea(doc, limpio(e.proyectoNombre), HB, MX, y + 11 * CAP, CW, 11); y += 13
+  if (e.cliente) { linea(doc, limpio(e.cliente), HN, MX, y + 9 * CAP, CW, 9); y += 11 }
+  if (e.direccion) {
+    const lbl = 'SHIP TO '
+    const wl = ancho(doc, lbl, HB, 7.5) + 3
+    doc.text(lbl, MX, y + 9 * CAP)
+    const l = (doc.setFont('helvetica', 'normal'), doc.setFontSize(9), doc.splitTextToSize(limpio(e.direccion), CW - wl) as string[]).slice(0, 2)
+    l.forEach((s, i) => doc.text(s, MX + wl, y + 9 * CAP + i * 10.5))
+    y += 10.5 * l.length + 1
+  }
+
+  // Ítem: número grande + nombre a la derecha (alto fijo = el del número)
+  y += 4; doc.setLineWidth(2.25); doc.line(MX, y, W - MX, y); y += 6
+  const num = limpio(itemLabel(e.numeroItem))
+  let nPt = 46
+  const wN46 = ancho(doc, num, HB, 46)
+  if (wN46 > CW * 0.45) nPt = (46 * CW * 0.45) / wN46
+  const wN = ancho(doc, num, HB, nPt)
+  const lPt = Math.min(tamLinea(doc, 'ITEM', HB, wN, 26), 26)
+  const wL = ancho(doc, 'ITEM', HB, lPt)
+  const wBox = Math.max(wN, wL)
+  ancho(doc, '', HB, lPt); doc.text('ITEM', MX + (wBox - wL) / 2, y + lPt * CAP)
+  ancho(doc, '', HB, nPt); doc.text(num, MX + (wBox - wN) / 2, y + lPt * CAP + 3 + nPt * CAP)
+  const altoItem = lPt * CAP + 3 + nPt * CAP
+  if (e.nombreItem) bloque(doc, limpio(e.nombreItem), HB, MX + wBox + 8, y, CW - wBox - 8, altoItem, 7, 34, true)
+  y += altoItem + 7
+
+  // Paquete n OF N
+  const hPaq = 50
+  doc.setLineWidth(2.25); doc.roundedRect(MX + 1, y, CW - 2, hPaq, 6, 6, 'S')
+  ancho(doc, '', HB, 7.5); doc.text(etiqueta('Package'), W / 2, y + 6 + 7.5 * CAP, { align: 'center' })
+  linea(doc, `${e.paquete} OF ${e.totalPaquetes}`, HB, MX + 8, y + 15 + 40 * CAP, CW - 16, 40, 10, 'center')
+  y += hPaq + 6
+
+  // Pie: código / cantidad / fecha a la izquierda del QR
+  const pieTop = H - MB - QR - 5
+  doc.setLineWidth(1.5); doc.line(MX, pieTop, W - MX, pieTop)
+  const top = pieTop + 5, wDat = CW - QR - 8
+  qr(doc, urlFicha(e.paqueteId), W - MX - QR, top, QR)
+  const fila = (t: string, f: Fuente, alto: number, base: number) => {
+    const pt = Math.min(tamLinea(doc, t, f, wDat, 72), alto / CAP)
+    ancho(doc, '', f, pt); doc.text(t, MX, base)
+  }
+  const hC = QR * 0.40, hR = QR * 0.26, gap = (QR - hC - hR * 2) / 2
+  fila(codigoPaquete(e.paqueteId), CB, hC, top + hC)
+  fila(`QTY: ${e.cantidad}`, HB, hR, top + hC + gap + hR)
+  fila(limpio(fecha), HB, hR, top + QR)
+
+  // Contenido: todo el espacio que queda entre PACKAGE y el pie
+  ancho(doc, '', HB, 7.5); doc.text(etiqueta('Contents'), MX, y + 7.5 * CAP)
+  const yT = y + 10
+  bloque(doc, limpio(e.descripcion), HB, MX, yT, CW, pieTop - 5 - yT, 9, 80)
+}
+
+/** Una o varias etiquetas → un PDF de 4×6 (una por página). Sincrónico. */
+export function etiquetasPdf(lista: DatosEtiqueta[]): File {
+  const doc = new jsPDF({ unit: 'pt', format: [W, H], orientation: 'portrait', compress: true })
+  lista.forEach((e, i) => { if (i) doc.addPage([W, H], 'portrait'); dibujar(doc, e) })
+  doc.setProperties({ title: 'Etiquetas Central Millwork' })
+  const nombre = lista.length === 1
+    ? `Etiqueta ${codigoPaquete(lista[0].paqueteId)}.pdf`
+    : `Etiquetas ${limpio(lista[0].numeroEnvio)} item ${limpio(itemLabel(lista[0].numeroItem))}.pdf`
+  return new File([doc.output('blob')], nombre, { type: 'application/pdf' })
+}
+
+export type RegistroImpresion = { paquete_id: number; datos: HuellaEtiqueta }[]
+
+/**
+ * Arma el PDF y abre el menú del iPad (Compartir → Imprimir → la Rollo). Llamar DENTRO
+ * del toque: el PDF se arma sincrónico para no perder el permiso del toque.
+ *   · `alAbrir(registro)`: se llama justo antes de abrir el menú (para el "¿Salió?").
+ *   · `alCancelar()`: el encargado cerró el menú sin elegir nada.
+ * Sin menú de compartir (computadora): abre el PDF en otra pestaña para imprimirlo.
  */
 export function imprimirEtiquetas(
   lista: DatosEtiqueta[],
-  antesDeImprimir?: (r: { paquete_id: number; datos: HuellaEtiqueta }[]) => void,
-): { paquete_id: number; datos: HuellaEtiqueta }[] {
-  document.getElementById(ID)?.remove()
-  if (!document.getElementById(`${ID}-css`)) {
-    const st = document.createElement('style')
-    st.id = `${ID}-css`
-    st.textContent = CSS
-    document.head.appendChild(st)
-  }
-  const div = document.createElement('div')
-  div.id = ID
-  div.innerHTML = lista.map(html).join('')
-  document.body.appendChild(div)
-  // Medir y ajustar con el bloque visible fuera de pantalla; después vuelve a la regla de impresión.
-  div.style.cssText = 'display:block;position:fixed;left:-10000px;top:0;'
-  div.querySelectorAll<HTMLElement>('.et').forEach(ajustarEtiqueta)
-  div.style.cssText = ''
-  const limpiar = () => { div.remove(); window.removeEventListener('afterprint', limpiar) }
-  window.addEventListener('afterprint', limpiar)
+  alAbrir?: (r: RegistroImpresion) => void,
+  alCancelar?: () => void,
+): RegistroImpresion {
   const registro = lista.map((e) => ({ paquete_id: e.paqueteId, datos: huella(e) }))
-  // Lo que tenga que verse al cerrar el menú de impresión (el "¿Salió?") se dibuja
-  // ANTES: en el iPad, lo que se programa mientras el menú está abierto queda
-  // trabado hasta el próximo toque.
-  antesDeImprimir?.(registro)
-  window.print()
+  const pdf = etiquetasPdf(lista)
+  const puedeCompartir = typeof navigator.canShare === 'function' && navigator.canShare({ files: [pdf] })
+  if (puedeCompartir) {
+    alAbrir?.(registro)
+    navigator.share({ files: [pdf], title: pdf.name }).catch((err: unknown) => {
+      if ((err as { name?: string })?.name === 'AbortError') { alCancelar?.(); return }
+      // El iPad no dejó abrir el menú (p. ej. se perdió el toque): abrir el PDF igual.
+      abrirPdf(pdf)
+    })
+  } else {
+    abrirPdf(pdf)
+    alAbrir?.(registro)
+  }
   return registro
 }
 
-/** Una sola etiqueta. */
-export const imprimirEtiqueta = (e: DatosEtiqueta) => imprimirEtiquetas([e])
+function abrirPdf(pdf: File) {
+  const url = URL.createObjectURL(pdf)
+  const w = window.open(url, '_blank')
+  if (!w) { const a = document.createElement('a'); a.href = url; a.download = pdf.name; a.click() }
+  setTimeout(() => URL.revokeObjectURL(url), 60_000)
+}
