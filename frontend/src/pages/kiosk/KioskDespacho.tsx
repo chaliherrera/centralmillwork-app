@@ -87,13 +87,13 @@ export default function KioskDespacho() {
 
   if (!(id > 0)) return <Navigate to="/kiosk/shipping" replace />
   if (isLoading || !vista && !isError) {
-    return <div className="min-h-[100dvh] flex items-center justify-center bg-gray-100"><Loader2 size={30} className="animate-spin text-forest-600" /></div>
+    return <div className="min-h-[100dvh] flex items-center justify-center bg-[#f2f2f7]"><Loader2 size={30} className="animate-spin text-[#0a6cdf]" /></div>
   }
   if (isError || !d) {
     return (
-      <div className="min-h-[100dvh] flex flex-col items-center justify-center gap-4 bg-gray-100 p-6 text-center">
+      <div className="min-h-[100dvh] flex flex-col items-center justify-center gap-4 bg-[#f2f2f7] p-6 text-center">
         <AlertTriangle className="text-amber-500" size={36} />
-        <p className="text-gray-700">No se pudo abrir el despacho.</p>
+        <p className="text-[#3a3a3c]">No se pudo abrir el despacho.</p>
         <button className="btn-secondary" onClick={() => nav('/kiosk/shipping')}>Volver</button>
       </div>
     )
@@ -107,42 +107,42 @@ export default function KioskDespacho() {
   return (
     <DespachoCtx.Provider value={d}>
     <ConfirmarImpresionCtx.Provider value={setPorConfirmar}>
-    <div className="min-h-[100dvh] bg-gray-100 flex flex-col" style={{ '--hdr': `${altoHeader}px` } as React.CSSProperties}>
-      <header ref={headerRef} className="bg-forest-700 text-white px-3 sm:px-5 py-3 flex items-center gap-3 shadow-md sticky top-0 z-30 pt-[max(0.75rem,env(safe-area-inset-top))]">
-        <button onClick={() => nav('/kiosk/shipping')} className="p-2.5 rounded-xl hover:bg-forest-600" aria-label="Volver">
+    <div className="apple-ui min-h-[100dvh] bg-[#f2f2f7] flex flex-col" style={{ '--hdr': `${altoHeader}px` } as React.CSSProperties}>
+      <header ref={headerRef} className="bg-white/80 backdrop-blur-xl backdrop-saturate-150 text-[#1d1d1f] border-b border-black/[0.08] px-3 sm:px-5 py-3 flex items-center gap-3 sticky top-0 z-30 pt-[max(0.75rem,env(safe-area-inset-top))]">
+        <button onClick={() => nav('/kiosk/shipping')} className="p-2.5 rounded-full text-[#0a6cdf] hover:bg-black/5" aria-label="Volver">
           <ArrowLeft size={22} />
         </button>
         <div className="min-w-0 flex-1">
           <div className="flex items-baseline gap-2">
-            <span className="font-mono font-bold text-lg text-gold-300">{d.proyecto_codigo_corto}</span>
-            <span className="font-mono text-xs text-forest-300">{d.numero}</span>
+            <span className="font-mono font-bold text-lg text-[#0a6cdf]">{d.proyecto_codigo_corto}</span>
+            <span className="font-mono text-xs text-[#8e8e93]">{d.numero}</span>
           </div>
-          <div className="text-sm text-forest-200 truncate">{d.proyecto_nombre}</div>
+          <div className="text-sm text-[#6e6e73] truncate">{d.proyecto_nombre}</div>
         </div>
-        <div className="hidden sm:flex items-center gap-3 text-xs text-forest-200 shrink-0">
-          <span><b className="text-white text-base">{r.items_completos}/{r.items}</b> ítems</span>
-          <span><b className="text-white text-base">{r.paquetes}</b> paquetes</span>
-          <span><b className="text-white text-base">{r.paquetes_cargados}/{r.paquetes}</b> cargados</span>
+        <div className="hidden sm:flex items-center gap-3 text-xs text-[#6e6e73] shrink-0">
+          <span><b className="text-[#1d1d1f] text-base">{r.items_completos}/{r.items}</b> ítems</span>
+          <span><b className="text-[#1d1d1f] text-base">{r.paquetes}</b> paquetes</span>
+          <span><b className="text-[#1d1d1f] text-base">{r.paquetes_cargados}/{r.paquetes}</b> cargados</span>
         </div>
       </header>
 
       <div className="flex-1 md:flex md:min-h-0">
         {/* Lista lateral (iPad / Duo abierto) */}
-        <aside className="hidden md:flex md:flex-col w-60 lg:w-80 shrink-0 bg-white border-r border-gray-200 md:sticky md:top-[var(--hdr)] md:h-[calc(100dvh-var(--hdr))]">
+        <aside className="hidden md:flex md:flex-col w-60 lg:w-80 shrink-0 bg-white border-r border-[#e5e5ea] md:sticky md:top-[var(--hdr)] md:h-[calc(100dvh-var(--hdr))]">
           <div className="p-3 flex-1 overflow-y-auto space-y-1.5">
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-gray-400 px-2 pt-1 pb-1">1 · Registro de ítems</div>
+            <div className="text-[11px] font-semibold uppercase tracking-wider text-[#8e8e93] px-2 pt-1 pb-1">1 · Registro de ítems</div>
             {d.items.map((it) => (
               <BotonItem key={it.id} it={it} activo={vista?.tipo === 'item' && vista.id === it.id} onClick={() => setVista({ tipo: 'item', id: it.id })} />
             ))}
             <button
               onClick={() => setVista({ tipo: 'nuevo' })}
-              className={clsx('w-full flex items-center gap-2 px-3 py-3 rounded-xl border-2 border-dashed font-semibold text-sm transition',
-                vista?.tipo === 'nuevo' ? 'border-forest-500 bg-forest-50 text-forest-700' : 'border-gray-300 text-gray-600 hover:border-forest-400')}
+              className={clsx('w-full flex items-center gap-2 px-3 py-3 rounded-xl border border-dashed font-semibold text-sm transition',
+                vista?.tipo === 'nuevo' ? 'border-[#0a6cdf] bg-[#e8f0fc] text-[#0a6cdf]' : 'border-[#d1d1d6] text-[#6e6e73] hover:border-[#b9d3f5]')}
             >
               <Plus size={18} /> Nuevo ítem
             </button>
           </div>
-          <div className="p-3 border-t border-gray-100 space-y-2">
+          <div className="p-3 border-t border-[#efeff4] space-y-2">
             <BotonPaso
               icono={<Truck size={22} />} titulo="2 · Carga" activo={vista?.tipo === 'carga'} listo={d.carga_completa}
               detalle={`${r.paquetes_cargados}/${r.paquetes} paquetes en el camión`} onClick={() => setVista({ tipo: 'carga' })}
@@ -155,37 +155,37 @@ export default function KioskDespacho() {
         </aside>
 
         {/* Tira de ítems y pasos (iPhone / Duo cerrado) */}
-        <div className="md:hidden bg-white border-b border-gray-200 sticky top-[var(--hdr)] z-20">
+        <div className="md:hidden bg-white border-b border-[#e5e5ea] sticky top-[var(--hdr)] z-20">
           <div className="flex gap-2 overflow-x-auto px-3 py-2.5 no-scrollbar">
             {d.items.map((it) => (
               <button
                 key={it.id}
                 onClick={() => setVista({ tipo: 'item', id: it.id })}
-                className={clsx('shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-full border-2 text-sm font-semibold',
-                  vista?.tipo === 'item' && vista.id === it.id ? 'border-forest-600 bg-forest-600 text-white'
-                    : it.completo ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-gray-200 text-gray-700')}
+                className={clsx('shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-full border text-sm font-semibold',
+                  vista?.tipo === 'item' && vista.id === it.id ? 'border-[#0a6cdf] bg-[#0a6cdf] text-white'
+                    : it.completo ? 'border-emerald-300 bg-emerald-50 text-emerald-800' : 'border-[#e5e5ea] text-[#3a3a3c]')}
               >
                 {it.completo ? <CheckCircle2 size={15} /> : <Circle size={15} />} {it.numero_item}
               </button>
             ))}
             <button
               onClick={() => setVista({ tipo: 'nuevo' })}
-              className={clsx('shrink-0 flex items-center gap-1 px-3 py-2 rounded-full border-2 border-dashed text-sm font-semibold',
-                vista?.tipo === 'nuevo' ? 'border-forest-600 text-forest-700 bg-forest-50' : 'border-gray-300 text-gray-600')}
+              className={clsx('shrink-0 flex items-center gap-1 px-3 py-2 rounded-full border border-dashed text-sm font-semibold',
+                vista?.tipo === 'nuevo' ? 'border-[#0a6cdf] text-[#0a6cdf] bg-[#e8f0fc]' : 'border-[#d1d1d6] text-[#6e6e73]')}
             >
               <Plus size={15} /> Ítem
             </button>
             <button
               onClick={() => setVista({ tipo: 'carga' })}
-              className={clsx('shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-full border-2 text-sm font-semibold',
-                vista?.tipo === 'carga' ? 'border-gold-500 bg-gold-500 text-white' : 'border-gold-300 text-gold-700')}
+              className={clsx('shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-full border text-sm font-semibold',
+                vista?.tipo === 'carga' ? 'border-[#0a6cdf] bg-[#0a6cdf] text-white' : 'border-[#b9d3f5] text-[#0a6cdf]')}
             >
               <Truck size={15} /> Carga {r.paquetes_cargados}/{r.paquetes}
             </button>
             <button
               onClick={() => setVista({ tipo: 'cierre' })}
-              className={clsx('shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-full border-2 text-sm font-semibold',
-                vista?.tipo === 'cierre' ? 'border-gold-500 bg-gold-500 text-white' : 'border-gold-300 text-gold-700')}
+              className={clsx('shrink-0 flex items-center gap-1.5 px-3 py-2 rounded-full border text-sm font-semibold',
+                vista?.tipo === 'cierre' ? 'border-[#0a6cdf] bg-[#0a6cdf] text-white' : 'border-[#b9d3f5] text-[#0a6cdf]')}
             >
               <ClipboardCheck size={15} /> Cierre
             </button>
@@ -239,15 +239,15 @@ function BotonItem({ it, activo, onClick }: { it: ShippingItem; activo: boolean;
   return (
     <button
       onClick={onClick}
-      className={clsx('w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-xl border-2 transition',
-        activo ? 'border-forest-600 bg-forest-50' : 'border-transparent hover:bg-gray-50')}
+      className={clsx('w-full text-left flex items-center gap-3 px-3 py-2.5 rounded-xl border transition',
+        activo ? 'border-[#0a6cdf] bg-[#e8f0fc]' : 'border-transparent hover:bg-[#f7f7f9]')}
     >
       {it.completo
         ? <CheckCircle2 size={22} className="text-emerald-600 shrink-0" />
-        : <Circle size={22} className="text-gray-300 shrink-0" />}
+        : <Circle size={22} className="text-[#c7c7cc] shrink-0" />}
       <div className="min-w-0 flex-1">
-        <div className="font-semibold text-gray-900">Ítem {itemLabel(it.numero_item)}</div>
-        <div className="text-xs text-gray-500 truncate">
+        <div className="font-semibold text-[#1d1d1f]">Ítem {itemLabel(it.numero_item)}</div>
+        <div className="text-xs text-[#6e6e73] truncate">
           {it.nombre_item ? `${it.nombre_item} · ` : ''}{it.paquetes.length} paquete{it.paquetes.length === 1 ? '' : 's'}
           {!it.completo && pendientes > 0 && <span className="text-amber-600"> · {pendientes} sin QC/foto</span>}
         </div>
@@ -262,13 +262,13 @@ function BotonPaso({ icono, titulo, detalle, activo, listo, onClick }: {
   return (
     <button
       onClick={onClick}
-      className={clsx('w-full flex items-center gap-3 px-3 py-3 rounded-xl border-2 text-left transition',
-        activo ? 'border-gold-500 bg-gold-50' : 'border-gray-200 hover:border-gold-400')}
+      className={clsx('w-full flex items-center gap-3 px-3 py-3 rounded-xl border text-left transition',
+        activo ? 'border-[#0a6cdf] bg-[#e8f0fc]' : 'border-[#e5e5ea] hover:border-[#b9d3f5]')}
     >
-      <span className={listo ? 'text-emerald-600' : 'text-gold-600'}>{listo ? <CheckCircle2 size={22} /> : icono}</span>
+      <span className={listo ? 'text-emerald-600' : 'text-[#0a6cdf]'}>{listo ? <CheckCircle2 size={22} /> : icono}</span>
       <div className="min-w-0 flex-1">
-        <div className="font-semibold text-gray-900 text-sm">{titulo}</div>
-        <div className="text-xs text-gray-500">{detalle}</div>
+        <div className="font-semibold text-[#1d1d1f] text-sm">{titulo}</div>
+        <div className="text-xs text-[#6e6e73]">{detalle}</div>
       </div>
     </button>
   )
@@ -304,26 +304,26 @@ function NuevoItem({ d, onCreado, onIrCarga }: { d: ShippingDespacho; onCreado: 
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-xl font-bold text-gray-900">Nuevo ítem</h1>
-        <p className="text-sm text-gray-500">
+        <h1 className="text-xl font-bold text-[#1d1d1f]">Nuevo ítem</h1>
+        <p className="text-sm text-[#6e6e73]">
           {d.items.length === 0 ? 'Empezá por el primer ítem del envío.' : 'Seguí con el próximo ítem del envío.'}
         </p>
       </div>
 
       {d.items.length > 0 && d.items_completos && (
-        <button onClick={onIrCarga} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-gold-50 border-2 border-gold-300 text-left active:scale-[0.99]">
-          <Truck className="text-gold-600" size={24} />
+        <button onClick={onIrCarga} className="w-full flex items-center gap-3 p-4 rounded-2xl bg-[#e8f0fc] border border-[#b9d3f5] text-left active:scale-[0.99]">
+          <Truck className="text-[#0a6cdf]" size={24} />
           <div className="flex-1">
-            <div className="font-semibold text-gray-900">¿Ya registraste todos los ítems?</div>
-            <div className="text-sm text-gray-600">Pasá al paso 2: cargar el camión.</div>
+            <div className="font-semibold text-[#1d1d1f]">¿Ya registraste todos los ítems?</div>
+            <div className="text-sm text-[#6e6e73]">Pasá al paso 2: cargar el camión.</div>
           </div>
         </button>
       )}
 
-      <div className="bg-white rounded-2xl border-2 border-gray-200 p-4 sm:p-5 space-y-4">
+      <div className="bg-white rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-4 sm:p-5 space-y-4">
         <div className="grid grid-cols-1 sm:grid-cols-[minmax(0,180px)_1fr] gap-3">
           <div>
-            <label className="block text-sm font-medium text-gray-600 mb-1.5">Número de ítem</label>
+            <label className="block text-sm font-medium text-[#6e6e73] mb-1.5">Número de ítem</label>
             <input
               ref={inputRef}
               autoFocus
@@ -333,24 +333,24 @@ function NuevoItem({ d, onCreado, onIrCarga }: { d: ShippingDespacho; onCreado: 
               autoCapitalize="characters"
               autoCorrect="off"
               placeholder="Ej: 01"
-              className="w-full px-4 py-4 rounded-2xl border-2 border-gray-200 text-2xl font-bold text-center tracking-wide focus:border-forest-500 focus:outline-none"
+              className="w-full px-4 py-4 rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-2xl font-bold text-center tracking-wide focus:border-[#0a6cdf] focus:outline-none"
             />
           </div>
           <div>
-            <label className="block text-sm font-medium text-gray-600 mb-1.5">Nombre <span className="text-gray-400 font-normal">(opcional)</span></label>
+            <label className="block text-sm font-medium text-[#6e6e73] mb-1.5">Nombre <span className="text-[#8e8e93] font-normal">(opcional)</span></label>
             <input
               value={nombre}
               onChange={(e) => setNombre(e.target.value)}
               onKeyDown={(e) => { if (e.key === 'Enter') void crear(numero, nombre, opId) }}
               placeholder="Ej: Reception desk"
-              className="w-full px-4 py-4 rounded-2xl border-2 border-gray-200 text-lg focus:border-forest-500 focus:outline-none"
+              className="w-full px-4 py-4 rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-lg focus:border-[#0a6cdf] focus:outline-none"
             />
           </div>
         </div>
         <button
           onClick={() => void crear(numero, nombre, opId)}
           disabled={guardando || !numero.trim()}
-          className="w-full py-4 rounded-2xl bg-gold-500 text-white font-bold text-lg flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-40"
+          className="w-full py-4 rounded-2xl bg-[#0a6cdf] text-white font-bold text-lg flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-40"
         >
           {guardando ? <Loader2 className="animate-spin" size={20} /> : <Plus size={20} />} Empezar ítem
         </button>
@@ -358,17 +358,17 @@ function NuevoItem({ d, onCreado, onIrCarga }: { d: ShippingDespacho; onCreado: 
 
       {pendientes.length > 0 && (
         <div>
-          <div className="text-xs font-semibold uppercase tracking-wider text-gray-400 mb-2 px-1">Ítems del proyecto en producción — tocá uno para empezarlo</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-[#8e8e93] mb-2 px-1">Ítems del proyecto en producción — tocá uno para empezarlo</div>
           <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-4 gap-2">
             {pendientes.map((s) => (
               <button
                 key={s.op_id}
                 disabled={guardando}
                 onClick={() => void crear(s.numero_item, s.nombre_item, s.op_id)}
-                className="text-left p-3 rounded-xl bg-white border-2 border-gray-200 hover:border-forest-400 active:scale-[0.98] transition disabled:opacity-50"
+                className="text-left p-3 rounded-xl bg-white border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] hover:border-[#b9d3f5] active:scale-[0.98] transition disabled:opacity-50"
               >
-                <div className="font-bold text-forest-700">Ítem {s.numero_item}</div>
-                <div className="text-xs text-gray-500 truncate">{s.nombre_item ?? s.status}</div>
+                <div className="font-bold text-[#0a6cdf]">Ítem {s.numero_item}</div>
+                <div className="text-xs text-[#6e6e73] truncate">{s.nombre_item ?? s.status}</div>
               </button>
             ))}
           </div>
@@ -420,13 +420,13 @@ function ItemEditor({ item, otrosItems, onCambio, onTerminado }: {
       ) : (
       <div className="flex items-start gap-3">
         <div className="min-w-0 flex-1">
-          <h1 className="text-2xl font-bold text-gray-900">Ítem {itemLabel(item.numero_item)}</h1>
-          <p className="text-gray-500">{item.nombre_item ? `${item.nombre_item} · ` : ''}{item.paquetes.length} paquete{item.paquetes.length === 1 ? '' : 's'}</p>
+          <h1 className="text-2xl font-bold text-[#1d1d1f]">Ítem {itemLabel(item.numero_item)}</h1>
+          <p className="text-[#6e6e73]">{item.nombre_item ? `${item.nombre_item} · ` : ''}{item.paquetes.length} paquete{item.paquetes.length === 1 ? '' : 's'}</p>
         </div>
-        <button onClick={() => setEditandoItem(true)} className="p-2.5 rounded-xl text-gray-400 hover:text-forest-700 hover:bg-forest-50" aria-label="Corregir número o nombre del ítem"><Pencil size={20} /></button>
+        <button onClick={() => setEditandoItem(true)} className="p-2.5 rounded-xl text-[#8e8e93] hover:text-[#0a6cdf] hover:bg-[#e8f0fc]" aria-label="Corregir número o nombre del ítem"><Pencil size={20} /></button>
         {item.completo
           ? <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-100 text-emerald-800 text-sm font-semibold"><Lock size={14} /> Terminado</span>
-          : <button onClick={borrarItem} className="p-2.5 rounded-xl text-gray-400 hover:text-red-600 hover:bg-red-50" aria-label="Borrar ítem"><Trash2 size={20} /></button>}
+          : <button onClick={borrarItem} className="p-2.5 rounded-xl text-[#8e8e93] hover:text-red-600 hover:bg-red-50" aria-label="Borrar ítem"><Trash2 size={20} /></button>}
       </div>
       )}
 
@@ -455,7 +455,7 @@ function ItemEditor({ item, otrosItems, onCambio, onTerminado }: {
           />
         : <button
             onClick={() => setAgregando(true)}
-            className="w-full py-4 rounded-2xl border-2 border-dashed border-forest-300 text-forest-700 font-semibold flex items-center justify-center gap-2 bg-white hover:bg-forest-50 active:scale-[0.99]"
+            className="w-full py-4 rounded-2xl border-2 border-dashed border-[#b9d3f5] text-[#0a6cdf] font-semibold flex items-center justify-center gap-2 bg-white hover:bg-[#e8f0fc] active:scale-[0.99]"
           >
             <Plus size={22} /> Agregar paquete {item.paquetes.length + 1}
           </button>)}
@@ -463,9 +463,9 @@ function ItemEditor({ item, otrosItems, onCambio, onTerminado }: {
       <EtiquetasItem item={item} />
 
       {/* Barra de acción: ✓ terminar ítem */}
-      <div className="sticky bottom-0 -mx-3 sm:mx-0 px-3 sm:px-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-gray-100 via-gray-100 to-transparent">
+      <div className="sticky bottom-0 -mx-3 sm:mx-0 px-3 sm:px-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-[#f2f2f7] via-[#f2f2f7] to-transparent">
         {item.completo ? (
-          <button onClick={reabrir} className="w-full py-3.5 rounded-2xl border-2 border-gray-300 bg-white text-gray-700 font-semibold flex items-center justify-center gap-2">
+          <button onClick={reabrir} className="w-full py-3.5 rounded-2xl border border-[#d1d1d6] bg-white text-[#3a3a3c] font-semibold flex items-center justify-center gap-2">
             <RotateCcw size={18} /> Reabrir ítem para corregir
           </button>
         ) : (
@@ -478,7 +478,7 @@ function ItemEditor({ item, otrosItems, onCambio, onTerminado }: {
             <button
               onClick={terminar}
               disabled={!item.puede_completar || terminando}
-              className="w-full py-4 rounded-2xl bg-emerald-600 text-white font-bold text-lg flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] disabled:opacity-40 disabled:shadow-none"
+              className="w-full py-4 rounded-2xl bg-[#34c759] text-white font-bold text-lg flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] disabled:opacity-40 disabled:shadow-none"
             >
               {terminando ? <Loader2 size={22} className="animate-spin" /> : <Check size={24} strokeWidth={3} />} Terminar ítem {itemLabel(item.numero_item)}
             </button>
@@ -538,7 +538,7 @@ function FilaPaquete({ p, esPrimero, esUltimo, destinos, bloqueado, mostrarTotal
   }
 
   return (
-    <div className={clsx('bg-white rounded-2xl border-2 overflow-hidden', listo ? 'border-gray-200' : 'border-amber-300', destacar && !listo && 'ring-4 ring-gold-300/50')}>
+    <div className={clsx('bg-white rounded-2xl border overflow-hidden shadow-[0_1px_3px_rgba(0,0,0,0.05)]', listo ? 'border-black/[0.06]' : 'border-[#ffd60a]/70', destacar && !listo && 'ring-4 ring-[#0a6cdf]/25')}>
       <button type="button" onClick={() => setAbierta((v) => !v)} className="w-full text-left flex items-center gap-3 px-4 py-3">
         <span className={clsx('shrink-0 min-w-[3.25rem] h-12 px-2 rounded-xl flex flex-col items-center justify-center leading-none',
           listo ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800')}>
@@ -546,43 +546,43 @@ function FilaPaquete({ p, esPrimero, esUltimo, destinos, bloqueado, mostrarTotal
           <span className="text-lg font-bold tabular-nums">{p.numero}{mostrarTotal && <span className="text-xs font-semibold">/{p.total}</span>}</span>
         </span>
         <span className="min-w-0 flex-1">
-          <span className="block font-semibold text-gray-900 break-words">{p.descripcion}</span>
-          <span className="flex items-center gap-2 text-xs text-gray-500 mt-0.5">
+          <span className="block font-semibold text-[#1d1d1f] break-words">{p.descripcion}</span>
+          <span className="flex items-center gap-2 text-xs text-[#6e6e73] mt-0.5">
             <span>Cant. {p.cantidad}</span>
             <span className={p.qc ? 'text-emerald-700' : 'text-amber-700'}>{p.qc ? '✓ QC' : 'sin QC'}</span>
             <span className={clsx('inline-flex items-center gap-1', p.fotos.length ? 'text-emerald-700' : 'text-amber-700')}><Camera size={13} /> {p.fotos.length}</span>
           </span>
         </span>
-        <ChevronDown size={18} className={clsx('text-gray-400 transition shrink-0', abierta && 'rotate-180')} />
+        <ChevronDown size={18} className={clsx('text-[#8e8e93] transition shrink-0', abierta && 'rotate-180')} />
       </button>
 
       {abierta && <BotonEtiqueta p={p} />}
       {abierta && (
-        <div className="px-4 pb-4 space-y-3 border-t border-gray-100 pt-3">
+        <div className="px-4 pb-4 space-y-3 border-t border-[#efeff4] pt-3">
           {editando ? (
             <EditarPaqueteForm p={p} onListo={async (cambio) => { setEditando(false); if (cambio) await onCambio() }} />
           ) : (<>
-          {p.notas && <p className="text-sm text-gray-600 italic">{p.notas}</p>}
+          {p.notas && <p className="text-sm text-[#6e6e73] italic">{p.notas}</p>}
           <button type="button" onClick={() => setEditando(true)}
-            className="w-full py-3 rounded-xl border-2 border-gray-200 bg-white text-gray-700 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
+            className="w-full py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] bg-white text-[#3a3a3c] font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
             <Pencil size={17} /> Corregir descripción, cantidad o notas
           </button>
           {!bloqueado && (
             <div className="flex flex-wrap items-center gap-2">
-              <span className="text-sm text-gray-500 mr-auto">Orden y ubicación</span>
+              <span className="text-sm text-[#6e6e73] mr-auto">Orden y ubicación</span>
               <button type="button" disabled={ocupado || esPrimero} onClick={() => void ordenar('arriba')}
-                className="h-11 w-11 rounded-xl border-2 border-gray-200 bg-white text-gray-700 flex items-center justify-center disabled:opacity-30" aria-label="Subir un lugar"><ArrowUp size={18} /></button>
+                className="h-11 w-11 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] bg-white text-[#3a3a3c] flex items-center justify-center disabled:opacity-30" aria-label="Subir un lugar"><ArrowUp size={18} /></button>
               <button type="button" disabled={ocupado || esUltimo} onClick={() => void ordenar('abajo')}
-                className="h-11 w-11 rounded-xl border-2 border-gray-200 bg-white text-gray-700 flex items-center justify-center disabled:opacity-30" aria-label="Bajar un lugar"><ArrowDown size={18} /></button>
+                className="h-11 w-11 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] bg-white text-[#3a3a3c] flex items-center justify-center disabled:opacity-30" aria-label="Bajar un lugar"><ArrowDown size={18} /></button>
               <button type="button" disabled={ocupado || destinos.length === 0} onClick={() => setMoviendo((v) => !v)}
-                className="h-11 px-3 rounded-xl border-2 border-gray-200 bg-white text-gray-700 font-semibold text-sm inline-flex items-center gap-1.5 disabled:opacity-30">
+                className="h-11 px-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] bg-white text-[#3a3a3c] font-semibold text-sm inline-flex items-center gap-1.5 disabled:opacity-30">
                 <ArrowRightLeft size={16} /> Mover a otro ítem
               </button>
               {moviendo && (
                 <div className="w-full grid grid-cols-2 sm:grid-cols-3 gap-2 pt-1">
                   {destinos.map((it) => (
                     <button key={it.id} type="button" onClick={() => mover(it)}
-                      className="py-3 px-2 rounded-xl border-2 border-forest-300 bg-forest-50 text-forest-800 font-semibold text-sm truncate">
+                      className="py-3 px-2 rounded-xl border border-[#b9d3f5] bg-[#e8f0fc] text-[#0a6cdf] font-semibold text-sm truncate">
                       Ítem {itemLabel(it.numero_item)}{it.nombre_item ? ` · ${it.nombre_item}` : ''}
                     </button>
                   ))}
@@ -595,8 +595,8 @@ function FilaPaquete({ p, esPrimero, esUltimo, destinos, bloqueado, mostrarTotal
               type="button"
               onClick={toggleQc}
               disabled={cambiandoQc}
-              className={clsx('w-full py-3.5 rounded-xl border-2 font-semibold flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60',
-                p.qc ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-gray-300 bg-white text-gray-700')}
+              className={clsx('w-full py-3.5 rounded-xl border font-semibold flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-60',
+                p.qc ? 'border-emerald-500 bg-emerald-50 text-emerald-800' : 'border-[#d1d1d6] bg-white text-[#3a3a3c]')}
             >
               {cambiandoQc ? <Loader2 size={18} className="animate-spin" /> : p.qc ? <CheckCircle2 size={20} /> : <Circle size={20} />}
               {p.qc ? 'QC hecho' : 'Marcar QC hecho'}
@@ -614,7 +614,7 @@ function FilaPaquete({ p, esPrimero, esUltimo, destinos, bloqueado, mostrarTotal
           )}
           {!bloqueado && (
             <div className="flex justify-end">
-              <button onClick={borrar} className="text-sm text-gray-400 hover:text-red-600 inline-flex items-center gap-1 px-2 py-1.5">
+              <button onClick={borrar} className="text-sm text-[#8e8e93] hover:text-red-600 inline-flex items-center gap-1 px-2 py-1.5">
                 <Trash2 size={15} /> Borrar paquete
               </button>
             </div>
@@ -644,31 +644,31 @@ function EditarPaqueteForm({ p, onListo }: { p: ShippingPaquete; onListo: (cambi
   return (
     <div className="space-y-3">
       <label className="block">
-        <span className="text-sm font-semibold text-gray-700">Descripción / contenido</span>
+        <span className="text-sm font-semibold text-[#3a3a3c]">Descripción / contenido</span>
         <input value={descripcion} onChange={(e) => setDescripcion(e.target.value)} maxLength={500}
-          className="mt-1 w-full px-4 py-3 rounded-xl border-2 border-gray-200 text-lg focus:border-forest-500 outline-none" />
+          className="mt-1 w-full px-4 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-lg focus:border-[#0a6cdf] outline-none" />
       </label>
       <div className="flex items-end gap-3">
         <div>
-          <span className="text-sm font-semibold text-gray-700">Cantidad</span>
-          <div className="mt-1 flex items-stretch h-12 rounded-xl border-2 border-gray-200 overflow-hidden bg-white">
-            <button type="button" onClick={() => setCantidad((c) => Math.max(1, c - 1))} className="px-3 text-xl font-bold text-gray-500 active:bg-gray-100">−</button>
+          <span className="text-sm font-semibold text-[#3a3a3c]">Cantidad</span>
+          <div className="mt-1 flex items-stretch h-12 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden bg-white">
+            <button type="button" onClick={() => setCantidad((c) => Math.max(1, c - 1))} className="px-3 text-xl font-bold text-[#6e6e73] active:bg-[#f2f2f7]">−</button>
             <input type="number" inputMode="numeric" value={cantidad} min={1} max={9999}
               onChange={(e) => setCantidad(Math.min(9999, Math.max(1, Number(e.target.value) || 1)))}
               className="w-16 text-center text-lg font-semibold outline-none" />
-            <button type="button" onClick={() => setCantidad((c) => Math.min(9999, c + 1))} className="px-3 text-xl font-bold text-gray-500 active:bg-gray-100">+</button>
+            <button type="button" onClick={() => setCantidad((c) => Math.min(9999, c + 1))} className="px-3 text-xl font-bold text-[#6e6e73] active:bg-[#f2f2f7]">+</button>
           </div>
         </div>
       </div>
       <label className="block">
-        <span className="text-sm font-semibold text-gray-700">Notas <span className="font-normal text-gray-400">(opcional)</span></span>
+        <span className="text-sm font-semibold text-[#3a3a3c]">Notas <span className="font-normal text-[#8e8e93]">(opcional)</span></span>
         <input value={notas} onChange={(e) => setNotas(e.target.value)} maxLength={500}
-          className="mt-1 w-full px-4 py-3 rounded-xl border-2 border-gray-200 focus:border-forest-500 outline-none" />
+          className="mt-1 w-full px-4 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] focus:border-[#0a6cdf] outline-none" />
       </label>
       <div className="flex gap-2">
-        <button type="button" onClick={() => onListo(false)} className="px-5 py-3 rounded-xl border-2 border-gray-200 text-gray-600 font-semibold">Cancelar</button>
+        <button type="button" onClick={() => onListo(false)} className="px-5 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-[#6e6e73] font-semibold">Cancelar</button>
         <button type="button" onClick={() => void guardar()} disabled={guardando}
-          className="flex-1 py-3 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
+          className="flex-1 py-3 rounded-xl bg-[#0a6cdf] text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
           {guardando ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />} Guardar
         </button>
       </div>
@@ -691,24 +691,24 @@ function EditarItemForm({ item, onListo }: { item: ShippingItem; onListo: (cambi
     } catch { /* toast del interceptor (ej. número repetido) */ } finally { setGuardando(false) }
   }
   return (
-    <div className="bg-white rounded-2xl border-2 border-forest-200 p-4 space-y-3">
-      <p className="font-semibold text-gray-900">Corregir ítem {itemLabel(item.numero_item)}</p>
+    <div className="bg-white rounded-2xl border border-[#b9d3f5] p-4 space-y-3">
+      <p className="font-semibold text-[#1d1d1f]">Corregir ítem {itemLabel(item.numero_item)}</p>
       <div className="grid grid-cols-[7rem_1fr] gap-3">
         <label className="block">
-          <span className="text-sm font-semibold text-gray-700">Número</span>
+          <span className="text-sm font-semibold text-[#3a3a3c]">Número</span>
           <input value={numero} onChange={(e) => setNumero(e.target.value)} maxLength={40}
-            className="mt-1 w-full px-3 py-3 rounded-xl border-2 border-gray-200 text-lg font-semibold focus:border-forest-500 outline-none" />
+            className="mt-1 w-full px-3 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-lg font-semibold focus:border-[#0a6cdf] outline-none" />
         </label>
         <label className="block">
-          <span className="text-sm font-semibold text-gray-700">Nombre <span className="font-normal text-gray-400">(opcional)</span></span>
+          <span className="text-sm font-semibold text-[#3a3a3c]">Nombre <span className="font-normal text-[#8e8e93]">(opcional)</span></span>
           <input value={nombre} onChange={(e) => setNombre(e.target.value)} maxLength={200}
-            className="mt-1 w-full px-3 py-3 rounded-xl border-2 border-gray-200 text-lg focus:border-forest-500 outline-none" />
+            className="mt-1 w-full px-3 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-lg focus:border-[#0a6cdf] outline-none" />
         </label>
       </div>
       <div className="flex gap-2">
-        <button type="button" onClick={() => onListo(false)} className="px-5 py-3 rounded-xl border-2 border-gray-200 text-gray-600 font-semibold">Cancelar</button>
+        <button type="button" onClick={() => onListo(false)} className="px-5 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-[#6e6e73] font-semibold">Cancelar</button>
         <button type="button" onClick={() => void guardar()} disabled={guardando}
-          className="flex-1 py-3 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
+          className="flex-1 py-3 rounded-xl bg-[#0a6cdf] text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
           {guardando ? <Loader2 size={18} className="animate-spin" /> : <Check size={18} />} Guardar
         </button>
       </div>
@@ -735,33 +735,33 @@ function NuevoPaquete({ itemId, numero, onCreado, onCancelar }: { itemId: number
   }
 
   return (
-    <div className="bg-white rounded-2xl border-2 border-forest-400 p-4 space-y-3 shadow-sm">
-      <div className="text-sm font-semibold text-forest-700">Paquete {numero}</div>
+    <div className="bg-white rounded-2xl border border-[#b9d3f5] p-4 space-y-3 shadow-sm">
+      <div className="text-sm font-semibold text-[#0a6cdf]">Paquete {numero}</div>
       <div className="grid grid-cols-1 sm:grid-cols-[1fr_8rem] gap-3">
         <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">Descripción / contenido</label>
+          <label className="block text-xs font-medium text-[#6e6e73] mb-1">Descripción / contenido</label>
           <textarea ref={ref} value={descripcion} rows={2} onChange={(e) => setDescripcion(e.target.value)}
             onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); void guardar() } }}
             placeholder="Ej: Base cabinet B1 — 2 puertas + herrajes" enterKeyHint="done"
-            className="w-full px-4 py-3 rounded-xl border-2 border-gray-200 text-lg focus:border-forest-500 focus:outline-none resize-none" />
+            className="w-full px-4 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-lg focus:border-[#0a6cdf] focus:outline-none resize-none" />
         </div>
         <div>
-          <label className="block text-xs font-medium text-gray-500 mb-1">Cantidad</label>
-          <div className="flex items-stretch rounded-xl border-2 border-gray-200 overflow-hidden h-[3.6rem]">
-            <button type="button" onClick={() => setCantidad((c) => Math.max(1, c - 1))} className="px-3 text-xl font-bold text-gray-500 active:bg-gray-100">−</button>
+          <label className="block text-xs font-medium text-[#6e6e73] mb-1">Cantidad</label>
+          <div className="flex items-stretch rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] overflow-hidden h-[3.6rem]">
+            <button type="button" onClick={() => setCantidad((c) => Math.max(1, c - 1))} className="px-3 text-xl font-bold text-[#6e6e73] active:bg-[#f2f2f7]">−</button>
             <input value={cantidad} inputMode="numeric"
               onChange={(e) => setCantidad(Math.max(1, Math.min(9999, parseInt(e.target.value.replace(/\D/g, ''), 10) || 1)))}
               className="w-full min-w-0 text-center text-lg font-bold focus:outline-none" />
-            <button type="button" onClick={() => setCantidad((c) => Math.min(9999, c + 1))} className="px-3 text-xl font-bold text-gray-500 active:bg-gray-100">+</button>
+            <button type="button" onClick={() => setCantidad((c) => Math.min(9999, c + 1))} className="px-3 text-xl font-bold text-[#6e6e73] active:bg-[#f2f2f7]">+</button>
           </div>
         </div>
       </div>
       <div className="flex gap-2">
         {onCancelar && (
-          <button onClick={onCancelar} className="px-5 py-3.5 rounded-xl border-2 border-gray-200 text-gray-600 font-semibold">Cancelar</button>
+          <button onClick={onCancelar} className="px-5 py-3.5 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-[#6e6e73] font-semibold">Cancelar</button>
         )}
         <button onClick={guardar} disabled={guardando}
-          className="flex-1 py-3.5 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50">
+          className="flex-1 py-3.5 rounded-xl bg-[#0a6cdf] text-white font-semibold flex items-center justify-center gap-2 active:scale-[0.99] disabled:opacity-50">
           {guardando ? <Loader2 size={18} className="animate-spin" /> : <Plus size={18} />} Agregar — después QC y foto
         </button>
       </div>
@@ -784,46 +784,46 @@ function PasoCarga({ d, onCambio, onIrCierre }: { d: ShippingDespacho; onCambio:
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Carga del camión</h1>
-        <p className="text-sm text-gray-500">Tocá cada paquete a medida que sube al camión.</p>
+        <h1 className="text-2xl font-bold text-[#1d1d1f]">Carga del camión</h1>
+        <p className="text-sm text-[#6e6e73]">Tocá cada paquete a medida que sube al camión.</p>
       </div>
 
-      <div className="bg-white rounded-2xl border-2 border-gray-200 p-4">
+      <div className="bg-white rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-4">
         <div className="flex items-baseline justify-between mb-2">
-          <span className="text-3xl font-bold text-forest-700 tabular-nums">{r.paquetes_cargados}<span className="text-lg text-gray-400">/{r.paquetes}</span></span>
-          <span className="text-sm text-gray-500">paquetes cargados</span>
+          <span className="text-3xl font-bold text-[#0a6cdf] tabular-nums">{r.paquetes_cargados}<span className="text-lg text-[#8e8e93]">/{r.paquetes}</span></span>
+          <span className="text-sm text-[#6e6e73]">paquetes cargados</span>
         </div>
-        <div className="h-3 rounded-full bg-gray-100 overflow-hidden">
-          <div className={clsx('h-full rounded-full transition-all', pct === 100 ? 'bg-emerald-500' : 'bg-gold-400')} style={{ width: `${pct}%` }} />
+        <div className="h-3 rounded-full bg-[#f2f2f7] overflow-hidden">
+          <div className={clsx('h-full rounded-full transition-all', pct === 100 ? 'bg-emerald-500' : 'bg-[#0a6cdf]')} style={{ width: `${pct}%` }} />
         </div>
       </div>
 
-      {d.items.length === 0 && <div className="text-sm text-gray-500">Todavía no hay ítems registrados.</div>}
+      {d.items.length === 0 && <div className="text-sm text-[#6e6e73]">Todavía no hay ítems registrados.</div>}
 
       {d.items.map((it) => (
         <section key={it.id} className="space-y-2">
           <div className="flex items-center gap-2 px-1">
-            <h2 className="font-bold text-gray-900">Ítem {itemLabel(it.numero_item)}</h2>
-            <span className="text-xs text-gray-500">{it.paquetes_cargados}/{it.paquetes.length}</span>
+            <h2 className="font-bold text-[#1d1d1f]">Ítem {itemLabel(it.numero_item)}</h2>
+            <span className="text-xs text-[#6e6e73]">{it.paquetes_cargados}/{it.paquetes.length}</span>
             {!it.completo && <span className="text-xs font-semibold text-amber-700 bg-amber-50 px-2 py-0.5 rounded-full">sin terminar el registro</span>}
           </div>
-          <div className="bg-white rounded-2xl border-2 border-gray-200 divide-y divide-gray-100 overflow-hidden">
+          <div className="bg-white rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] divide-y divide-[#efeff4] overflow-hidden">
             {it.paquetes.map((p) => (
               <button
                 key={p.id}
                 disabled={!it.completo || enCurso === p.id}
                 onClick={() => toggle(p)}
-                className={clsx('w-full text-left flex items-center gap-3 px-4 py-3.5 transition active:bg-gray-50 disabled:opacity-50',
+                className={clsx('w-full text-left flex items-center gap-3 px-4 py-3.5 transition active:bg-[#f7f7f9] disabled:opacity-50',
                   p.cargado && 'bg-emerald-50/60')}
               >
-                <span className={clsx('w-9 h-9 rounded-lg border-2 flex items-center justify-center shrink-0',
-                  p.cargado ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-gray-300 bg-white')}>
-                  {enCurso === p.id ? <Loader2 size={18} className="animate-spin text-gray-400" /> : p.cargado && <Check size={20} strokeWidth={3} />}
+                <span className={clsx('w-9 h-9 rounded-lg border flex items-center justify-center shrink-0',
+                  p.cargado ? 'bg-[#34c759] border-[#34c759] text-white' : 'border-[#d1d1d6] bg-white')}>
+                  {enCurso === p.id ? <Loader2 size={18} className="animate-spin text-[#8e8e93]" /> : p.cargado && <Check size={20} strokeWidth={3} />}
                 </span>
-                <span className="shrink-0 text-sm font-bold text-gray-700 tabular-nums whitespace-nowrap">{p.numero} de {p.total}</span>
-                <span className="min-w-0 flex-1 text-gray-900 break-words">{p.descripcion}</span>
-                <span className="font-mono text-xs text-gray-500 shrink-0">{codigoPaquete(p.id)}</span>
-                <span className="text-xs text-gray-400 shrink-0">×{p.cantidad}</span>
+                <span className="shrink-0 text-sm font-bold text-[#3a3a3c] tabular-nums whitespace-nowrap">{p.numero} de {p.total}</span>
+                <span className="min-w-0 flex-1 text-[#1d1d1f] break-words">{p.descripcion}</span>
+                <span className="font-mono text-xs text-[#6e6e73] shrink-0">{codigoPaquete(p.id)}</span>
+                <span className="text-xs text-[#8e8e93] shrink-0">×{p.cantidad}</span>
               </button>
             ))}
           </div>
@@ -831,7 +831,7 @@ function PasoCarga({ d, onCambio, onIrCierre }: { d: ShippingDespacho; onCambio:
       ))}
 
       {d.carga_completa && (
-        <button onClick={onIrCierre} className="w-full py-4 rounded-2xl bg-gold-500 text-white font-bold text-lg flex items-center justify-center gap-2 shadow-lg active:scale-[0.99]">
+        <button onClick={onIrCierre} className="w-full py-4 rounded-2xl bg-[#0a6cdf] text-white font-bold text-lg flex items-center justify-center gap-2 shadow-lg active:scale-[0.99]">
           <ClipboardCheck size={22} /> Todo cargado — ir al cierre
         </button>
       )}
@@ -883,7 +883,7 @@ function PasoCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Prom
   return (
     <div className="space-y-5">
       <div>
-        <h1 className="text-2xl font-bold text-gray-900">Cierre del despacho</h1>
+        <h1 className="text-2xl font-bold text-[#1d1d1f]">Cierre del despacho</h1>
         {!d.carga_completa && (
           <p className="mt-1 text-sm text-amber-700 flex items-center gap-1.5">
             <AlertTriangle size={16} /> Todavía faltan paquetes por cargar ({d.resumen.paquetes_cargados}/{d.resumen.paquetes}).
@@ -892,10 +892,10 @@ function PasoCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Prom
       </div>
 
       {/* Final Shipping Check */}
-      <section className={clsx('bg-white rounded-2xl border-2 p-4 sm:p-5 space-y-2', checks === totalChecks ? 'border-gray-200' : 'border-amber-200')}>
-        <div className="flex items-center gap-2 mb-1">
-          <ClipboardCheck size={20} className="text-gold-600" />
-          <h2 className="font-semibold text-gray-900 flex-1">Final Shipping Check</h2>
+      <section className="bg-white rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-4 sm:p-5">
+        <div className="flex items-center gap-2 mb-2">
+          <ClipboardCheck size={20} className="text-[#0a6cdf]" />
+          <h2 className="font-semibold text-[#1d1d1f] flex-1">Final Shipping Check</h2>
           <span className={clsx('text-xs font-semibold px-2 py-1 rounded-full', checks === totalChecks ? 'bg-emerald-50 text-emerald-700' : 'bg-amber-50 text-amber-700')}>{checks}/{totalChecks}</span>
         </div>
         {d.checklist_def.map((c) => {
@@ -906,16 +906,15 @@ function PasoCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Prom
               type="button"
               disabled={checkEnCurso === c.clave}
               onClick={() => toggleCheck(c.clave)}
-              className={clsx('w-full text-left flex items-center gap-3 px-3 py-3 rounded-xl border-2 transition active:scale-[0.99]',
-                on ? 'border-emerald-300 bg-emerald-50/60' : 'border-gray-100 hover:border-gray-300')}
+              className="w-full text-left flex items-center gap-3 px-1 py-3 border-t border-[#efeff4] first-of-type:border-t-0 transition active:bg-[#f2f2f7]"
             >
-              <span className={clsx('w-8 h-8 rounded-lg border-2 flex items-center justify-center shrink-0',
-                on ? 'bg-emerald-600 border-emerald-600 text-white' : 'border-gray-300 bg-white')}>
-                {checkEnCurso === c.clave ? <Loader2 size={16} className="animate-spin text-gray-400" /> : on && <Check size={18} strokeWidth={3} />}
+              <span className={clsx('w-7 h-7 rounded-full border flex items-center justify-center shrink-0',
+                on ? 'bg-[#34c759] border-[#34c759] text-white' : 'border-[#c7c7cc] bg-white')}>
+                {checkEnCurso === c.clave ? <Loader2 size={16} className="animate-spin text-[#8e8e93]" /> : on && <Check size={18} strokeWidth={3} />}
               </span>
               <span className="min-w-0">
-                <span className="block font-semibold text-gray-900 text-sm">{c.es}</span>
-                <span className="block text-xs text-gray-500 italic">{c.en}</span>
+                <span className="block font-semibold text-[#1d1d1f] text-sm">{c.es}</span>
+                <span className="block text-xs text-[#6e6e73] italic">{c.en}</span>
               </span>
             </button>
           )
@@ -923,7 +922,7 @@ function PasoCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Prom
       </section>
 
       <SeccionFotos
-        icono={<Truck size={20} className="text-gold-600" />}
+        icono={<Truck size={20} className="text-[#0a6cdf]" />}
         titulo="El camión"
         ayuda="De afuera: el camión entero y la patente visible."
         fotos={d.fotos_camion}
@@ -932,7 +931,7 @@ function PasoCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Prom
         onBorrar={borrar}
       />
       <SeccionFotos
-        icono={<Package size={20} className="text-gold-600" />}
+        icono={<Package size={20} className="text-[#0a6cdf]" />}
         titulo="Los paquetes dentro del camión"
         ayuda="La carga acomodada y sujeta, desde la puerta y de cerca."
         fotos={d.fotos_carga}
@@ -945,12 +944,12 @@ function PasoCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Prom
 
       <SeccionFirma d={d} onCambio={onCambio} />
 
-      <div className="bg-white rounded-2xl border-2 border-gray-200 p-4 sm:p-5 space-y-3">
+      <div className="bg-white rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-4 sm:p-5 space-y-3">
         <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
           {[['Ítems', d.resumen.items], ['Paquetes', d.resumen.paquetes], ['Cargados', `${d.resumen.paquetes_cargados}/${d.resumen.paquetes}`], ['Fotos', d.resumen.fotos]].map(([k, v]) => (
-            <div key={k} className="rounded-xl bg-gray-50 py-2">
-              <div className="text-2xl font-bold text-forest-700 tabular-nums">{v}</div>
-              <div className="text-[11px] uppercase tracking-wider text-gray-500 font-semibold">{k}</div>
+            <div key={k} className="rounded-xl bg-[#f7f7f9] py-2">
+              <div className="text-2xl font-bold text-[#0a6cdf] tabular-nums">{v}</div>
+              <div className="text-[11px] uppercase tracking-wider text-[#6e6e73] font-semibold">{k}</div>
             </div>
           ))}
         </div>
@@ -962,14 +961,14 @@ function PasoCierre({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Prom
         <div className="flex flex-col sm:flex-row gap-2">
           <button
             onClick={() => nav(`/kiosk/shipping/${d.id}/documento`)}
-            className="sm:w-auto py-3.5 px-5 rounded-2xl border-2 border-gray-200 text-gray-700 font-semibold flex items-center justify-center gap-2"
+            className="sm:w-auto py-3.5 px-5 rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-[#3a3a3c] font-semibold flex items-center justify-center gap-2"
           >
             <FileText size={18} /> Vista previa del documento
           </button>
           <button
             onClick={cerrar}
             disabled={!d.puede_cerrar || cerrando}
-            className="flex-1 py-4 rounded-2xl bg-gold-500 text-white font-bold text-lg flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] disabled:opacity-40 disabled:shadow-none"
+            className="flex-1 py-4 rounded-2xl bg-[#0a6cdf] text-white font-bold text-lg flex items-center justify-center gap-2 shadow-lg active:scale-[0.99] disabled:opacity-40 disabled:shadow-none"
           >
             {cerrando ? <Loader2 size={20} className="animate-spin" /> : <Lock size={20} />} Cerrar despacho
           </button>
@@ -984,13 +983,13 @@ function SeccionFotos({ icono, titulo, ayuda, fotos, subiendo, onFiles, onBorrar
   subiendo: boolean; onFiles: (f: File[]) => void; onBorrar: (f: ShippingFoto) => void
 }) {
   return (
-    <section className={clsx('bg-white rounded-2xl border-2 p-4 sm:p-5 space-y-3', fotos.length ? 'border-gray-200' : 'border-amber-200')}>
+    <section className="bg-white rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-4 sm:p-5 space-y-3">
       <div className="flex items-center gap-2">
         {icono}
-        <h2 className="font-semibold text-gray-900 flex-1">{titulo}</h2>
+        <h2 className="font-semibold text-[#1d1d1f] flex-1">{titulo}</h2>
         {fotos.length > 0 && <span className="text-xs font-semibold text-emerald-700 bg-emerald-50 px-2 py-1 rounded-full">{fotos.length} foto{fotos.length === 1 ? '' : 's'}</span>}
       </div>
-      <p className="text-sm text-gray-500 -mt-1">{ayuda}</p>
+      <p className="text-sm text-[#6e6e73] -mt-1">{ayuda}</p>
       {fotos.length === 0
         ? <FotoBoton onFiles={onFiles} subiendo={subiendo} />
         : <FotoGrid fotos={fotos} onBorrar={onBorrar} agregar={<FotoBoton variante="tile" onFiles={onFiles} subiendo={subiendo} label="Otra foto" />} />}
@@ -1019,37 +1018,37 @@ function SeccionFirma({ d, onCambio }: { d: ShippingDespacho; onCambio: () => Pr
   }
 
   return (
-    <section className={clsx('bg-white rounded-2xl border-2 p-4 sm:p-5 space-y-3', d.firma_envio_url ? 'border-gray-200' : 'border-amber-200')}>
+    <section className="bg-white rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-4 sm:p-5 space-y-3">
       <div className="flex items-center gap-2">
-        <PenLine size={20} className="text-gold-600" />
-        <h2 className="font-semibold text-gray-900 flex-1">Firma de quien despacha</h2>
+        <PenLine size={20} className="text-[#0a6cdf]" />
+        <h2 className="font-semibold text-[#1d1d1f] flex-1">Firma de quien despacha</h2>
       </div>
-      <p className="text-sm text-gray-500 -mt-1">Sender Final Verification — firma y nombre en imprenta. Firmá al final: cualquier cambio después de firmar borra la firma.</p>
+      <p className="text-sm text-[#6e6e73] -mt-1">Sender Final Verification — firma y nombre en imprenta. Firmá al final: cualquier cambio después de firmar borra la firma.</p>
       {!rehacer && d.firma_envio_url ? (
         <div className="space-y-2">
-          <div className="rounded-xl border-2 border-gray-100 bg-gray-50 p-3 flex items-end gap-4 flex-wrap">
+          <div className="rounded-xl border border-[#efeff4] bg-[#f7f7f9] p-3 flex items-end gap-4 flex-wrap">
             <img src={d.firma_envio_url} alt="Firma" className="h-20 w-auto bg-white rounded-lg" />
             <div>
-              <div className="font-semibold text-gray-900">{d.firma_envio_nombre}</div>
-              {d.firmado_at && <div className="text-xs text-gray-500">{new Date(d.firmado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</div>}
+              <div className="font-semibold text-[#1d1d1f]">{d.firma_envio_nombre}</div>
+              {d.firmado_at && <div className="text-xs text-[#6e6e73]">{new Date(d.firmado_at).toLocaleString('es-MX', { dateStyle: 'medium', timeStyle: 'short' })}</div>}
             </div>
           </div>
-          <button onClick={() => setRehacer(true)} className="text-sm font-semibold text-forest-600 px-1 py-1.5">Volver a firmar</button>
+          <button onClick={() => setRehacer(true)} className="text-sm font-semibold text-[#0a6cdf] px-1 py-1.5">Volver a firmar</button>
         </div>
       ) : (
         <div className="space-y-3">
           <div>
-            <label className="block text-xs font-medium text-gray-500 mb-1">Nombre en imprenta</label>
+            <label className="block text-xs font-medium text-[#6e6e73] mb-1">Nombre en imprenta</label>
             <input value={nombre} onChange={(e) => setNombre(e.target.value)} placeholder="Nombre y apellido"
-              className="w-full px-3.5 py-3 rounded-xl border-2 border-gray-200 focus:border-forest-500 focus:outline-none" />
+              className="w-full px-3.5 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] focus:border-[#0a6cdf] focus:outline-none" />
           </div>
           <FirmaPad ref={pad} onCambio={setVacia} />
           <div className="flex gap-2">
             {d.firma_envio_url && (
-              <button onClick={() => setRehacer(false)} className="px-5 py-3 rounded-xl border-2 border-gray-200 text-gray-600 font-semibold">Cancelar</button>
+              <button onClick={() => setRehacer(false)} className="px-5 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] text-[#6e6e73] font-semibold">Cancelar</button>
             )}
             <button onClick={guardar} disabled={guardando || vacia || !nombre.trim()}
-              className="flex-1 py-3 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-40">
+              className="flex-1 py-3 rounded-xl bg-[#0a6cdf] text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-40">
               {guardando && <Loader2 size={16} className="animate-spin" />} Guardar firma
             </button>
           </div>
@@ -1095,16 +1094,16 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
 
   const campo = (k: keyof ShippingDatosEnvio, label: string, ph: string, extra?: { inputMode?: 'tel'; requerido?: boolean }) => (
     <div>
-      <label className="block text-xs font-medium text-gray-500 mb-1">{label}{extra?.requerido && <span className="text-amber-600"> *</span>}</label>
+      <label className="block text-xs font-medium text-[#6e6e73] mb-1">{label}{extra?.requerido && <span className="text-amber-600"> *</span>}</label>
       <input value={(v[k] as string) ?? ''} onChange={(e) => setV({ ...v, [k]: e.target.value })} placeholder={ph} inputMode={extra?.inputMode}
         onBlur={() => { if (sucioRef.current) guardar(false).catch(() => null) }}
-        className="w-full px-3.5 py-3 rounded-xl border-2 border-gray-200 focus:border-forest-500 focus:outline-none" />
+        className="w-full px-3.5 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] focus:border-[#0a6cdf] focus:outline-none" />
     </div>
   )
 
   return (
-    <section className="bg-white rounded-2xl border-2 border-gray-200 p-4 sm:p-5 space-y-3">
-      <h2 className="font-semibold text-gray-900">Datos del envío</h2>
+    <section className="bg-white rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-4 sm:p-5 space-y-3">
+      <h2 className="font-semibold text-[#1d1d1f]">Datos del envío</h2>
       {campo('direccion_entrega', 'Dirección de la obra', 'Ej: 110 Lexington Ave, San Antonio, TX 78205')}
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
         {campo('chofer', 'Chofer', 'Nombre', { requerido: true })}
@@ -1113,7 +1112,7 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
         {campo('cargado_por', 'Cargado por (Loaded By)', 'Nombre')}
       </div>
       <div>
-        <label className="block text-xs font-medium text-gray-500 mb-1">Destino</label>
+        <label className="block text-xs font-medium text-[#6e6e73] mb-1">Destino</label>
         <div className="grid grid-cols-2 gap-2">
           {([['cliente', 'Al cliente'], ['instaladores', 'A instaladores']] as const).map(([val, lbl]) => (
             <button key={val} type="button" onClick={() => {
@@ -1121,13 +1120,13 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
               setV({ ...v, destino })
               kioskShipping.actualizarDatos(d.id, { destino }).then(() => onCambio()).catch(() => null)
             }}
-              className={clsx('py-3 rounded-xl border-2 font-semibold', v.destino === val ? 'border-forest-600 bg-forest-50 text-forest-800' : 'border-gray-200 text-gray-600')}>
+              className={clsx('py-3 rounded-xl border font-semibold', v.destino === val ? 'border-[#0a6cdf] bg-[#e8f0fc] text-[#0a6cdf]' : 'border-[#e5e5ea] text-[#6e6e73]')}>
               {lbl}
             </button>
           ))}
         </div>
       </div>
-      <button type="button" onClick={() => setMasDatos((x) => !x)} className="text-sm font-semibold text-forest-600 py-1">
+      <button type="button" onClick={() => setMasDatos((x) => !x)} className="text-sm font-semibold text-[#0a6cdf] py-1">
         {masDatos ? 'Ocultar otros datos' : 'Otros datos (transportista, patente, precinto, BOL)'}
       </button>
       {masDatos && (
@@ -1139,13 +1138,13 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
         </div>
       )}
       <div>
-        <label className="block text-xs font-medium text-gray-500 mb-1">Notas</label>
+        <label className="block text-xs font-medium text-[#6e6e73] mb-1">Notas</label>
         <textarea value={v.notas ?? ''} onChange={(e) => setV({ ...v, notas: e.target.value })} rows={2}
           onBlur={() => { if (sucioRef.current) guardar(false).catch(() => null) }}
-          className="w-full px-3.5 py-3 rounded-xl border-2 border-gray-200 focus:border-forest-500 focus:outline-none" />
+          className="w-full px-3.5 py-3 rounded-xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] focus:border-[#0a6cdf] focus:outline-none" />
       </div>
       {sucio && (
-        <button onClick={() => guardar().catch(() => null)} disabled={guardando} className="w-full py-3 rounded-xl bg-forest-700 text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
+        <button onClick={() => guardar().catch(() => null)} disabled={guardando} className="w-full py-3 rounded-xl bg-[#0a6cdf] text-white font-semibold flex items-center justify-center gap-2 disabled:opacity-50">
           {guardando && <Loader2 size={16} className="animate-spin" />} Guardar datos del envío
         </button>
       )}
@@ -1182,11 +1181,11 @@ function ConfirmarImpresion({ n, onSi, onNo }: { n: number; onSi: () => void; on
       <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl p-5 space-y-4 text-center">
         <Printer size={28} className="mx-auto text-[#0a6cdf]" />
         <div>
-          <p className="text-lg font-semibold text-gray-900">¿Salió{n === 1 ? ' la etiqueta' : `ron las ${n} etiquetas`}?</p>
-          <p className="text-sm text-gray-500 mt-1">Confirmalo cuando {n === 1 ? 'la tengas' : 'las tengas'} en la mano, para que quede registrada{n === 1 ? '' : 's'}.</p>
+          <p className="text-lg font-semibold text-[#1d1d1f]">¿Salió{n === 1 ? ' la etiqueta' : `ron las ${n} etiquetas`}?</p>
+          <p className="text-sm text-[#6e6e73] mt-1">Confirmalo cuando {n === 1 ? 'la tengas' : 'las tengas'} en la mano, para que quede registrada{n === 1 ? '' : 's'}.</p>
         </div>
         <div className="grid grid-cols-2 gap-2">
-          <button onClick={onNo} className="py-3 rounded-2xl bg-gray-100 text-gray-800 font-semibold active:scale-[0.98]">No salió</button>
+          <button onClick={onNo} className="py-3 rounded-2xl bg-[#f2f2f7] text-[#1d1d1f] font-semibold active:scale-[0.98]">No salió</button>
           <button onClick={onSi} className="py-3 rounded-2xl bg-[#0a6cdf] text-white font-semibold active:scale-[0.98]">Sí, salió</button>
         </div>
       </div>
@@ -1208,10 +1207,10 @@ function BotonEtiqueta({ p }: { p: ShippingPaquete }) {
   return (
     <div className="px-4 pt-1 space-y-2">
       <div className="flex items-center gap-2 flex-wrap text-sm">
-        <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-gray-700 bg-gray-100 rounded-lg px-2 py-1">
+        <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-[#3a3a3c] bg-[#f2f2f7] rounded-lg px-2 py-1">
           <Tag size={14} /> {codigoPaquete(p.id)}
         </span>
-        {!e.impresa && <span className="text-gray-500">Etiqueta sin imprimir</span>}
+        {!e.impresa && <span className="text-[#6e6e73]">Etiqueta sin imprimir</span>}
         {e.impresa && !vieja && (
           <span className="text-emerald-700 font-medium">✓ Etiqueta impresa {fmtHora(p.etiqueta_impresa_at!)}</span>
         )}
@@ -1223,11 +1222,11 @@ function BotonEtiqueta({ p }: { p: ShippingPaquete }) {
         </p>
       )}
       {!e.impresa && !p.fotos.length && (
-        <p className="text-xs text-gray-500">Pegá la etiqueta en el paquete antes de sacarle la foto: así queda la prueba de qué caja es.</p>
+        <p className="text-xs text-[#6e6e73]">Pegá la etiqueta en el paquete antes de sacarle la foto: así queda la prueba de qué caja es.</p>
       )}
       <button type="button" onClick={() => imprimir([e.datos])}
-        className={clsx('w-full py-3 rounded-xl border-2 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]',
-          vieja ? 'border-amber-400 bg-amber-100 text-amber-900' : 'border-forest-300 bg-forest-50 text-forest-800')}>
+        className={clsx('w-full py-3 rounded-xl border font-semibold flex items-center justify-center gap-2 active:scale-[0.99]',
+          vieja ? 'border-amber-400 bg-amber-100 text-amber-900' : 'border-[#b9d3f5] bg-[#e8f0fc] text-[#0a6cdf]')}>
         <Printer size={18} /> {e.impresa ? 'Reimprimir' : 'Imprimir'} etiqueta · Paquete {p.numero} de {p.total}
       </button>
     </div>
@@ -1244,27 +1243,27 @@ function EtiquetasItem({ item }: { item: ShippingItem }) {
   const viejas = estados.filter((e) => e.impresa && e.cambios.length > 0)
   const ok = estados.length - sinImprimir.length - viejas.length
   return (
-    <div className="bg-white rounded-2xl border-2 border-gray-200 p-4 space-y-3">
+    <div className="bg-white rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-4 space-y-3">
       <div className="flex items-center gap-2 flex-wrap">
-        <Tag size={18} className="text-forest-700" />
-        <span className="font-semibold text-gray-900">Etiquetas</span>
-        <span className="text-sm text-gray-500">{ok} de {estados.length} al día</span>
+        <Tag size={18} className="text-[#0a6cdf]" />
+        <span className="font-semibold text-[#1d1d1f]">Etiquetas</span>
+        <span className="text-sm text-[#6e6e73]">{ok} de {estados.length} al día</span>
         {viejas.length > 0 && <span className="text-xs font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">{viejas.length} desactualizada{viejas.length === 1 ? '' : 's'}</span>}
-        {sinImprimir.length > 0 && <span className="text-xs font-semibold text-gray-700 bg-gray-100 px-2 py-0.5 rounded-full">{sinImprimir.length} sin imprimir</span>}
+        {sinImprimir.length > 0 && <span className="text-xs font-semibold text-[#3a3a3c] bg-[#f2f2f7] px-2 py-0.5 rounded-full">{sinImprimir.length} sin imprimir</span>}
       </div>
       {!item.completo && (
-        <p className="text-xs text-gray-500">Mientras el ítem esté abierto el total de paquetes puede cambiar. Lo más seguro: imprimir cada etiqueta al registrar el paquete y pegarla antes de la foto.</p>
+        <p className="text-xs text-[#6e6e73]">Mientras el ítem esté abierto el total de paquetes puede cambiar. Lo más seguro: imprimir cada etiqueta al registrar el paquete y pegarla antes de la foto.</p>
       )}
       <div className="grid gap-2 sm:grid-cols-2">
         {viejas.length > 0 && (
           <button type="button" onClick={() => imprimir(viejas.map((e) => e.datos))}
-            className="py-3 rounded-xl border-2 border-amber-400 bg-amber-100 text-amber-900 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
+            className="py-3 rounded-xl border border-amber-400 bg-amber-100 text-amber-900 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
             <Printer size={18} /> Reimprimir desactualizadas ({viejas.length})
           </button>
         )}
         {item.completo && (
           <button type="button" onClick={() => imprimir(estados.map((e) => e.datos))}
-            className="py-3 rounded-xl border-2 border-forest-300 bg-forest-50 text-forest-800 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
+            className="py-3 rounded-xl border border-[#b9d3f5] bg-[#e8f0fc] text-[#0a6cdf] font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
             <Printer size={18} /> Imprimir todas las del ítem ({estados.length})
           </button>
         )}
