@@ -12,6 +12,7 @@ import clsx from 'clsx'
 import { dashboardService } from '@/services/dashboard'
 import ReporteModal from '@/components/ui/ReporteModal'
 import DailyBriefing from '@/components/modules/dashboard/DailyBriefing'
+import NovedadesObraPM from '@/components/modules/ingenieria/NovedadesObraPM'
 
 // ─── Constants ────────────────────────────────────────────────────────────────
 
@@ -157,6 +158,9 @@ export default function Dashboard() {
 
       {/* ── Daily Briefing — ritual diario para Procurement/ADMIN ── */}
       <DailyBriefing />
+
+      {/* Novedades de obra: lo que Campo registra por ítem. Se oculta si no hay nada. */}
+      <NovedadesObraPM />
 
       {/* ── KPI Row — 6 cards ── */}
       <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-3">

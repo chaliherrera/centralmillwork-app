@@ -5,6 +5,7 @@ import { useQuery } from '@tanstack/react-query'
 import { useNavigation, useRoute, RouteProp } from '@react-navigation/native'
 import { scheduleService, InstallItem, PlanoItem } from '../services/schedule'
 import type { RootStackParamList } from '../navigation/types'
+import { etiquetaItem } from '../utils/tomarFoto'
 import { Screen, Toolbar, Icon, LoadingRows, ErrorState, EmptyState, color, font, size, space } from '../ui'
 
 export default function PlanosScreen() {
@@ -49,7 +50,7 @@ function ItemPlanos({ proyectoId, item }: { proyectoId: number; item: InstallIte
   return (
     <View style={styles.item}>
       <Pressable style={styles.itemHead} onPress={() => setAbierto((v) => !v)}>
-        <Text style={styles.itemName}>Ítem {item.numero_item}</Text>
+        <Text style={styles.itemName}>{etiquetaItem(item.numero_item, item.nombre_item)}</Text>
         <Icon name="chevronDown" size={18} color={color.muted} strokeWidth={1.8} />
       </Pressable>
       {abierto ? (

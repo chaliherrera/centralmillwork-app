@@ -1,7 +1,7 @@
 // Bottom sheet de vidrio (SISTEMA_DE_DISENO.md §4). Scrim con fade + sheet que
 // sube desde abajo (300ms). El contenido de arriba sigue visible, atenuado.
-import React, { useEffect, useRef } from 'react'
-import { Animated, Modal, Pressable, View, StyleSheet, Easing } from 'react-native'
+import React, { useEffect, useRef, useState } from 'react'
+import { Animated, Keyboard, Modal, Pressable, View, StyleSheet, Easing, Platform } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
 import { color, glass, motion, radius, space } from '../theme/tokens'
 import { GlassFill } from './Glass'
@@ -10,6 +10,15 @@ export default function BottomSheet({ visible, onClose, children }: {
   visible: boolean; onClose: () => void; children: React.ReactNode
 }) {
   const insets = useSafeAreaInsets()
+  // Con el teclado abierto, el sheet sube para que el botón de abajo (ej. "Tomar foto") no quede tapado.
+  const [teclado, setTeclado] = useState(0)
+  useEffect(() => {
+    const showEv = Platform.OS === 'ios' ? 'keyboardWillShow' : 'keyboardDidShow'
+    const hideEv = Platform.OS === 'ios' ? 'keyboardWillHide' : 'keyboardDidHide'
+    const s1 = Keyboard.addListener(showEv, (e) => setTeclado(e.endCoordinates.height))
+    const s2 = Keyboard.addListener(hideEv, () => setTeclado(0))
+    return () => { s1.remove(); s2.remove() }
+  }, [])
   const y = useRef(new Animated.Value(1)).current   // 1 = abajo (oculto), 0 = arriba
   const fade = useRef(new Animated.Value(0)).current
 
@@ -31,7 +40,7 @@ export default function BottomSheet({ visible, onClose, children }: {
         <Animated.View
           style={[
             s.sheet,
-            { paddingBottom: Math.max(insets.bottom, 20) + 10, transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [0, 600] }) }] },
+            { bottom: teclado, paddingBottom: Math.max(insets.bottom, 20) + 10, transform: [{ translateY: y.interpolate({ inputRange: [0, 1], outputRange: [0, 600] }) }] },
           ]}
         >
           <GlassFill recipe="sheet" highlight />

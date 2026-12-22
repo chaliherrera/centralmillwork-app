@@ -1,7 +1,7 @@
 // Stepper de proceso (SISTEMA_DE_DISENO.md §4). Círculos 30px unidos por línea 2px.
 // done = relleno verde + check · current = borde dorado + número · todo = gris.
 import React from 'react'
-import { View, Text, StyleSheet } from 'react-native'
+import { View, Text, StyleSheet, Pressable } from 'react-native'
 import Svg, { Polyline } from 'react-native-svg'
 import { color, font } from '../theme/tokens'
 
@@ -11,7 +11,8 @@ export interface Step { name: string; state: StepState }
 const GREEN_LINE = 'rgba(111,191,139,0.5)'
 const IDLE_LINE = 'rgba(245,240,232,0.14)'
 
-export default function Stepper({ steps }: { steps: Step[] }) {
+// onPressStep (opcional): tocar un paso (ej. llevar a su sección de la pantalla).
+export default function Stepper({ steps, onPressStep }: { steps: Step[]; onPressStep?: (i: number) => void }) {
   // índice del actual (o del último done) para pintar los conectores.
   const currentIdx = steps.findIndex((s) => s.state === 'current')
   const doneUntil = currentIdx >= 0 ? currentIdx : steps.filter((s) => s.state === 'done').length - 1
@@ -23,7 +24,8 @@ export default function Stepper({ steps }: { steps: Step[] }) {
         const leftLine = i === 0 ? 'transparent' : (i <= doneUntil ? GREEN_LINE : IDLE_LINE)
         const rightLine = i === steps.length - 1 ? 'transparent' : (i < doneUntil ? GREEN_LINE : IDLE_LINE)
         return (
-          <View key={i} style={s.col}>
+          <Pressable key={i} style={({ pressed }) => [s.col, pressed && onPressStep ? { opacity: 0.6 } : null]}
+            onPress={onPressStep ? () => onPressStep(i) : undefined} disabled={!onPressStep}>
             <View style={s.lineRow}>
               <View style={[s.line, { backgroundColor: leftLine }]} />
               <View style={[s.circle, { borderColor: c, backgroundColor: st.state === 'done' ? color.green : 'transparent' }]}>
@@ -36,7 +38,7 @@ export default function Stepper({ steps }: { steps: Step[] }) {
               <View style={[s.line, { backgroundColor: rightLine }]} />
             </View>
             <Text style={[s.label, { color: c }]} numberOfLines={2}>{st.name}</Text>
-          </View>
+          </Pressable>
         )
       })}
     </View>

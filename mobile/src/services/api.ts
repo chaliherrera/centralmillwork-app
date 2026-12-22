@@ -12,6 +12,9 @@ const API_URL =
 export const api = axios.create({
   baseURL: API_URL,
   timeout: 15000,
+  // iOS cachea los GET (el backend manda ETag sin Cache-Control) y mostraba datos viejos
+  // (ej. la cola de instalación vacía después de que el PM la inició). Forzar revalidación.
+  headers: { 'Cache-Control': 'no-cache' },
 })
 
 // Interceptor: adjunta el token JWT a cada request si existe

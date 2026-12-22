@@ -14,7 +14,7 @@
 import type { PoolClient } from 'pg'
 import pool from '../../../db/pool'
 import { listInstallItems, type InstallItem } from '../../schedule/domain/installitems'
-import { listPunch, type PunchItem } from '../../schedule/domain/field'
+import { listPunch, type PunchItem, listFirmasVisita, type FirmaVisita } from '../../schedule/domain/field'
 
 type QueryRunner = PoolClient | typeof pool
 
@@ -69,15 +69,18 @@ export async function estadoInstalacion(runner: QueryRunner, proyectoExt: string
 // Detalle ítem×ítem + punch list para el panel del PM (#15). Solo lectura: lee del
 // módulo de campo (installitems + field), sin duplicar nada. El PM lo abre desde su
 // Gantt para ver el mismo avance que el instalador captura en el móvil.
-export interface DetalleInstalacion { items: InstallItem[]; punch: PunchItem[] }
+export interface DetalleInstalacion { items: InstallItem[]; punch: PunchItem[]; firmas: FirmaVisita[] }
 
 export async function detalleInstalacion(runner: QueryRunner, proyectoExt: string): Promise<DetalleInstalacion> {
+  // ext del plan de ingeniería; si no hay plan con ese ext, se acepta el código del proyecto
+  // (así se puede abrir desde "Novedades de obra", que conoce el código).
   const { rows } = await runner.query<{ proyecto_id: number }>(
-    `SELECT proyecto_id FROM ing_proyectos WHERE proyecto_ext = $1`, [proyectoExt])
+    `SELECT proyecto_id FROM ing_proyectos WHERE proyecto_ext = $1 AND proyecto_id IS NOT NULL
+     UNION ALL SELECT id FROM proyectos WHERE codigo = $1 LIMIT 1`, [proyectoExt])
   const pid = rows[0]?.proyecto_id
-  if (!pid) return { items: [], punch: [] }
-  const [items, punch] = await Promise.all([listInstallItems(runner, pid), listPunch(runner, pid)])
-  return { items, punch }
+  if (!pid) return { items: [], punch: [], firmas: [] }
+  const [items, punch, firmas] = await Promise.all([listInstallItems(runner, pid), listPunch(runner, pid), listFirmasVisita(runner, pid)])
+  return { items, punch, firmas }
 }
 
 // ─────────────────────────────────────────────────────────────────────────────
@@ -91,6 +94,7 @@ export async function detalleInstalacion(runner: QueryRunner, proyectoExt: strin
 // ─────────────────────────────────────────────────────────────────────────────
 export interface InstalacionPM {
   tarea_id: number
+  proyecto_id: number | null
   proyecto_ext: string | null
   proyecto_nombre: string | null
   estado: string                 // pendiente | en_curso
@@ -104,7 +108,7 @@ export interface InstalacionPM {
 
 export async function listInstalacionesPM(runner: QueryRunner): Promise<InstalacionPM[]> {
   const { rows } = await runner.query<InstalacionPM & { estado: string }>(
-    `SELECT t.id AS tarea_id, t.proyecto_ext, p.nombre AS proyecto_nombre, t.estado,
+    `SELECT t.id AS tarea_id, p.id AS proyecto_id, t.proyecto_ext, p.nombre AS proyecto_nombre, t.estado,
             CASE WHEN t.estado = 'pendiente' THEN 'iniciar' ELSE 'completar' END AS etapa,
             to_char(t.fecha_fin,'YYYY-MM-DD') AS fecha_fin,
             (SELECT COUNT(*) FROM ordenes_produccion op

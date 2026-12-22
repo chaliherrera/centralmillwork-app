@@ -713,7 +713,10 @@ async function proyectarJourney(
   const { rows: ex } = await runner.query<{ codigo: string; fecha_real: string | null; evidencia_ref: unknown }>(
     `SELECT codigo, to_char(fecha_real,'YYYY-MM-DD') AS fecha_real, evidencia_ref FROM schedule_hitos WHERE plan_id = $1`, [planId])
   const exMap = new Map(ex.map((e) => [e.codigo, e]))
-  const DERIVA_NO = new Set(['C-04', 'X-03'])
+  // C-04/X-03: los registra Finanzas. I-04/I-05/I-06 (check-in, inspección, punch): los
+  // registra SOLO Campo desde el móvil (Chali 2026-12-08) — que el PM inicie la instalación
+  // en el Gantt NO es un check-in en obra.
+  const DERIVA_NO = new Set(['C-04', 'X-03', 'I-04', 'I-05', 'I-06'])
   const reales = new Map<string, { fecha_real: ISODate | null; evidencia: unknown }>()
   for (const h of hitos) {
     let fr = capt.get(h.codigo)?.fecha_real ?? null
