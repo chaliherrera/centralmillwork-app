@@ -258,11 +258,31 @@ function ajustarEtiqueta(et: HTMLElement) {
   for (const el of [nn, t]) if (el && el.scrollWidth > el.clientWidth + 0.5) el.style.overflowWrap = 'anywhere'
 }
 
+/** Pantalla de la ventana de impresión: lo que se ve al cerrar el menú del iPad. */
+const CSS_VENTANA = `
+.volver { font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; min-height: 100vh; box-sizing: border-box;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 20px; padding: 24px; text-align: center; }
+.volver h1 { font-size: 26px; font-weight: 700; margin: 0; }
+.volver p { font-size: 17px; margin: 0; color: #6e6e73; }
+.volver button { font: 600 19px -apple-system, 'Helvetica Neue', Arial, sans-serif; width: 100%; max-width: 360px;
+  padding: 18px; border: 0; border-radius: 14px; background: #fff; color: #1d1d1f; }
+.volver button.si { background: #0a6cdf; color: #fff; }
+@media screen { body { margin: 0; background: #f2f2f7; color: #1d1d1f; } }
+`
+
 /**
  * Prepara una o varias etiquetas (una por hoja) y abre el menú de impresión del iPad.
  * Llamar DENTRO del toque. Devuelve la huella de cada una para registrarla.
+ *
+ * Se imprime desde una ventana nueva CADA vez: Safari deja imprimir una sola vez por
+ * pestaña y después bloquea ("This website has been blocked from automatically
+ * printing"), y ni recargar ni "Allow" lo destraban (probado 2026-12-22, iOS 27).
+ * Al cerrar el menú queda la pregunta "¿Salió?"; responder cierra la ventana.
  */
-export function imprimirEtiquetas(lista: DatosEtiqueta[]): { paquete_id: number; datos: HuellaEtiqueta }[] {
+export function imprimirEtiquetas(
+  lista: DatosEtiqueta[],
+  alResponder?: (salio: boolean) => void,
+): { paquete_id: number; datos: HuellaEtiqueta }[] {
   document.getElementById(ID)?.remove()
   if (!document.getElementById(`${ID}-css`)) {
     const st = document.createElement('style')
@@ -278,10 +298,33 @@ export function imprimirEtiquetas(lista: DatosEtiqueta[]): { paquete_id: number;
   div.style.cssText = 'display:block;position:fixed;left:-10000px;top:0;'
   div.querySelectorAll<HTMLElement>('.et').forEach(ajustarEtiqueta)
   div.style.cssText = ''
-  const limpiar = () => { div.remove(); window.removeEventListener('afterprint', limpiar) }
-  window.addEventListener('afterprint', limpiar)
   const registro = lista.map((e) => ({ paquete_id: e.paqueteId, datos: huella(e) }))
-  window.print()
+
+  const w = window.open('', '_blank')
+  if (!w) {
+    // El navegador no dejó abrir la ventana: se imprime desde esta misma página.
+    const limpiar = () => { div.remove(); window.removeEventListener('afterprint', limpiar) }
+    window.addEventListener('afterprint', limpiar)
+    window.print()
+    return registro
+  }
+  const varias = lista.length > 1
+  w.document.open()
+  // onclick="window.close()" va escrito en la ventana: cierra aunque el kiosko se haya recargado.
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Etiqueta</title>
+<style>${CSS}${CSS_VENTANA}</style></head><body>${div.outerHTML}
+<div class="volver"><h1>${varias ? `¿Salieron las ${lista.length} etiquetas?` : '¿Salió la etiqueta?'}</h1>
+<p>Al responder volvés al despacho.</p>
+<button type="button" class="si" onclick="window.close()">Sí, ${varias ? 'salieron' : 'salió'}</button>
+<button type="button" class="no" onclick="window.close()">No ${varias ? 'salieron' : 'salió'}</button></div></body></html>`)
+  w.document.close()
+  div.remove()
+  // En captura: se registra la respuesta antes de que el onclick cierre la ventana.
+  w.document.querySelector('.si')?.addEventListener('click', () => alResponder?.(true), true)
+  w.document.querySelector('.no')?.addEventListener('click', () => alResponder?.(false), true)
+  w.focus()
+  w.print()
   return registro
 }
 
