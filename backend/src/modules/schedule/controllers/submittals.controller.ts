@@ -7,7 +7,7 @@ import multer from 'multer'
 import { randomUUID } from 'crypto'
 import pool from '../../../db/pool'
 import { createError } from '../../../middleware/errorHandler'
-import { supabase, supabaseEnabled, SUPABASE_BUCKET } from '../../../utils/supabase'
+import { supabase, supabaseEnabled, SUPABASE_BUCKET, OBRA_BUCKET, OBRA_PREFIX, asegurarBucketObra } from '../../../utils/supabase'
 import { logger } from '../../../utils/logger'
 import { crearSubmittal, listSubmittals } from '../domain/submittals'
 import { subirArchivoHito, listArchivosHito } from '../domain/archivos'
@@ -85,17 +85,34 @@ export async function uploadArchivoHitoHandler(req: Request, res: Response, next
       return next(createError('Storage no está configurado en este entorno', 503))
 
     const ext = (req.file.originalname.split('.').pop() || 'bin').toLowerCase().replace(/[^a-z0-9]/g, '')
-    const uniqueName = `hito-archivos/${randomUUID()}.${ext}`
+    // Fotos de OBRA (check-in I-04 / avance I-05) → bucket privado de obra (Chali
+    // 2026-12-07: nada de links públicos). El resto de los hitos sigue en el general.
+    const esObra = codigo === 'I-04' || codigo === 'I-05'
+    if (esObra) await asegurarBucketObra()
+    const rel = `hito-archivos/${randomUUID()}.${ext}`
     const { error: upErr } = await supabase.storage
-      .from(SUPABASE_BUCKET)
-      .upload(uniqueName, req.file.buffer, { contentType: req.file.mimetype || 'application/octet-stream', cacheControl: '3600', upsert: false })
+      .from(esObra ? OBRA_BUCKET : SUPABASE_BUCKET)
+      .upload(rel, req.file.buffer, { contentType: req.file.mimetype || 'application/octet-stream', cacheControl: '3600', upsert: false })
     if (upErr) return next(createError(`Error subiendo el archivo: ${upErr.message}`, 500))
+    const uniqueName = esObra ? OBRA_PREFIX + rel : rel
 
     const nota = typeof req.body?.nota === 'string' ? req.body.nota.slice(0, 300) : null
+
+    // Cola offline del móvil: idempotency key + hora/lugar reales de la obra.
+    const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
+    const clientId = typeof req.body?.client_id === 'string' && UUID_RE.test(req.body.client_id) ? req.body.client_id : null
+    let clientTs: string | null = null
+    if (typeof req.body?.client_ts === 'string') {
+      const t = Date.parse(req.body.client_ts)
+      if (!Number.isNaN(t) && t >= Date.now() - 7 * 864e5 && t <= Date.now() + 864e5) clientTs = new Date(t).toISOString()
+    }
+    const lat = Number(req.body?.lat), lng = Number(req.body?.lng)
+    const gps = Number.isFinite(lat) && Number.isFinite(lng) ? { lat, lng } : null
+
     await client.query('BEGIN')
     const r = await subirArchivoHito(client, proyectoId, codigo,
       { filename: uniqueName, original_name: req.file.originalname, size: req.file.size },
-      (req as any).user?.id ?? null, nota)
+      (req as any).user?.id ?? null, nota, { clientId, clientTs, gps })
     await client.query('COMMIT')
     if (!r.ok) return next(createError(r.error ?? 'no se pudo adjuntar', 400))
     res.status(201).json({ data: { id: r.id }, message: 'Archivo adjuntado' })

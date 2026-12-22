@@ -1,19 +1,17 @@
-import React, { useEffect, useState, useCallback } from 'react'
+import React, { useState, useCallback, useRef } from 'react'
 import { View, Text, StyleSheet, ScrollView, Pressable, Alert, Image } from 'react-native'
 import { useSafeAreaInsets } from 'react-native-safe-area-context'
-import * as ImagePicker from 'expo-image-picker'
 import * as Location from 'expo-location'
-import * as FileSystem from 'expo-file-system/legacy'
-import * as Sharing from 'expo-sharing'
-import { useNavigation } from '@react-navigation/native'
+import { useNavigation, useFocusEffect } from '@react-navigation/native'
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack'
-import { scheduleService, InstallProyecto, PunchItem, InstallItem } from '../services/schedule'
+import { scheduleService, InstallProyecto, PunchItem, InstallItem, FirmaVisita, tipoLabel } from '../services/schedule'
+import { tomarFoto, etiquetaItem } from '../utils/tomarFoto'
 import SignaturePad from '../components/SignaturePad'
 import OutboxBanner, { useOutbox } from '../components/OutboxBanner'
 import type { RootStackParamList } from '../navigation/types'
 import {
   Screen, Toolbar, Stepper, Progress, SectionHeader, StatusDot, Divider,
-  PrimaryButton, GhostButton, Field, Icon, BottomSheet, Toast, Spinner, ContextualAction,
+  PrimaryButton, GhostButton, Field, Icon, Toast, Spinner, ContextualAction,
   color, font, size, space, type Step,
 } from '../ui'
 
@@ -24,14 +22,6 @@ interface Props {
 }
 
 interface HitoEstado { codigo: string; fecha_real: string | null }
-
-async function tomarFoto(): Promise<string | null> {
-  const perm = await ImagePicker.requestCameraPermissionsAsync()
-  if (!perm.granted) { Alert.alert('Permiso denegado', 'Necesitás permitir el acceso a la cámara.'); return null }
-  const result = await ImagePicker.launchCameraAsync({ quality: 0.7, allowsEditing: false })
-  if (!result.canceled && result.assets?.[0]?.uri) return result.assets[0].uri
-  return null
-}
 
 async function obtenerGps(): Promise<{ lat: number; lng: number } | null> {
   try {
@@ -48,35 +38,41 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
   const [hitos, setHitos] = useState<HitoEstado[]>(proyecto.hitos)
   const [items, setItems] = useState<InstallItem[]>([])
   const [punch, setPunch] = useState<PunchItem[]>([])
+  const [firmas, setFirmas] = useState<FirmaVisita[]>([])
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState<string | null>(null)
-  const [nuevoPunch, setNuevoPunch] = useState('')
-  const [nuevoArea, setNuevoArea] = useState('')
   const [firmaCliente, setFirmaCliente] = useState(proyecto.cliente || '')
   const nav = useNavigation<NativeStackNavigationProp<RootStackParamList>>()
-  const [firmando, setFirmando] = useState(false)
-  const [resolviendo, setResolviendo] = useState<PunchItem | null>(null)
-  const [addPunchOpen, setAddPunchOpen] = useState(false)
-  const [notaResolver, setNotaResolver] = useState('')
+  // Firma: 'visita' = el cliente estuvo (varias veces); 'entrega' = cierre final (I-07).
+  const [firmando, setFirmando] = useState<'visita' | 'entrega' | null>(null)
   const [toast, setToast] = useState('')
+  // Tocar un paso del stepper lleva a su sección.
+  const scrollRef = useRef<ScrollView>(null)
+  const secY = useRef<number[]>([0, 0, 0, 0])
+  const irAPaso = (i: number) => i === 2
+    ? nav.navigate('PunchList', { proyecto })
+    : scrollRef.current?.scrollTo({ y: Math.max(0, secY.current[i] - 80), animated: true })
+  const marcarSec = (i: number) => (e: { nativeEvent: { layout: { y: number } } }) => { secY.current[i] = e.nativeEvent.layout.y }
 
   const done = (codigo: string) => hitos.find((h) => h.codigo === codigo)?.fecha_real ?? null
 
   const recargar = useCallback(async () => {
     try {
-      const [plan, itemList, punchList] = await Promise.all([
+      const [plan, itemList, punchList, firmaList] = await Promise.all([
         scheduleService.getPlan(proyecto.proyecto_id),
         scheduleService.getItems(proyecto.proyecto_id),
         scheduleService.getPunch(proyecto.proyecto_id),
+        scheduleService.getFirmasVisita(proyecto.proyecto_id).catch(() => [] as FirmaVisita[]),
       ])
       if (plan?.hitos) setHitos(plan.hitos.map((h: any) => ({ codigo: h.codigo, fecha_real: h.fecha_real })))
-      setItems(itemList); setPunch(punchList)
+      setItems(itemList); setPunch(punchList); setFirmas(firmaList)
     } catch (err: any) {
       Alert.alert('Error', err?.response?.data?.message || 'No se pudieron cargar los datos')
     } finally { setLoading(false) }
   }, [proyecto.proyecto_id])
 
-  useEffect(() => { recargar() }, [recargar])
+  // Recargar al volver a la pantalla (ej. después de reportar un daño).
+  useFocusEffect(useCallback(() => { recargar() }, [recargar]))
 
   // ── Check-in (I-04) ─────────────────────────────────────────────────────────
   const hacerCheckIn = async () => {
@@ -94,150 +90,72 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
     } finally { setBusy(null) }
   }
 
-  // ── Ítems a instalar ──────────────────────────────────────────────────────
+  // ── Inspección por ítem ─────────────────────────────────────────────────────
+  // Los ítems ya están instalados (subcontratistas). Campo verifica cada uno: "Verificado
+  // OK" o "Daño" (→ punch list + aviso al PM). Las fotos se agregan con el "+".
   const totalItems = items.length
-  const instaladosItems = items.filter((i) => i.instalado).length
+  const inspeccionados = items.filter((i) => i.instalado).length
 
-  const doInstalar = async (item: InstallItem, uri?: string) => {
-    setBusy(`item-${item.op_id}`)
-    try {
-      const r = await scheduleService.marcarItem(proyecto.proyecto_id, item.op_id, uri)
-      onChanged()
-      if (r.queued) Alert.alert('Guardado sin señal', 'El ítem se marcará al reconectar.')
-      else { await recargar(); setToast('Ítem instalado') }
-    } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'No se pudo marcar el ítem')
-    } finally { setBusy(null) }
-  }
-
-  const instalarItem = async (item: InstallItem) => {
-    const uri = await tomarFoto()
-    if (uri) { await doInstalar(item, uri); return }
-    Alert.alert('Sin foto', `¿Marcar "${item.numero_item}" como instalado sin foto?`, [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Sí, marcar', onPress: () => doInstalar(item) },
-    ])
-  }
-
-  const agregarFoto = async (item: InstallItem) => {
-    const uri = await tomarFoto()
-    if (!uri) return
-    setBusy(`foto-${item.op_id}`)
-    try {
-      const r = await scheduleService.agregarFotoItem(proyecto.proyecto_id, item.op_id, uri)
-      onChanged()
-      if (r.queued) Alert.alert('Guardado sin señal', 'La foto se enviará al reconectar.')
-      else await recargar()
-    } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'No se pudo agregar la foto')
-    } finally { setBusy(null) }
-  }
-
-  const desmarcarItem = (item: InstallItem) => {
-    Alert.alert('Deshacer', `¿Marcar "${item.numero_item}" como NO instalado?`, [
-      { text: 'Cancelar', style: 'cancel' },
-      { text: 'Sí', onPress: async () => {
-        setBusy(`item-${item.op_id}`)
-        try { await scheduleService.desmarcarItem(proyecto.proyecto_id, item.op_id); await recargar(); onChanged() }
-        catch (err: any) { Alert.alert('Error', err?.response?.data?.message || 'No se pudo deshacer') }
-        finally { setBusy(null) }
-      } },
-    ])
-  }
+  const abrirItem = (opId: number) => nav.navigate('ItemInspeccion', { proyecto, opId })
+  const observacionGeneral = () => nav.navigate('ReporteObra', {
+    proyectoId: proyecto.proyecto_id, codigo: proyecto.codigo, nombre: proyecto.nombre,
+  })
 
   // ── Punch list ──────────────────────────────────────────────────────────────
-  const agregarPunch = async (conFoto: boolean) => {
-    const desc = nuevoPunch.trim()
-    if (!desc) { Alert.alert('Falta descripción', 'Describí el pendiente.'); return }
-    let uri: string | null = null
-    if (conFoto) { uri = await tomarFoto(); if (!uri) return }
-    setBusy('punch-add')
-    try {
-      const r = await scheduleService.crearPunch(proyecto.proyecto_id, desc, nuevoArea.trim() || undefined, uri || undefined)
-      setNuevoPunch(''); setNuevoArea(''); setAddPunchOpen(false)
-      onChanged()
-      if (r.queued) Alert.alert('Guardado sin señal', 'El pendiente se enviará al reconectar.')
-      else { await recargar(); setToast('Pendiente agregado') }
-    } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'No se pudo agregar el pendiente')
-    } finally { setBusy(null) }
-  }
-
-  const abrirResolver = (item: PunchItem) => { setNotaResolver(''); setResolviendo(item) }
-  const doResolver = async (conFoto: boolean) => {
-    const item = resolviendo
-    if (!item) return
-    let uri: string | undefined
-    if (conFoto) { const u = await tomarFoto(); if (!u) return; uri = u }
-    setResolviendo(null)
-    setBusy(`punch-${item.id}`)
-    try {
-      const r = await scheduleService.resolverPunch(proyecto.proyecto_id, item.id, uri, notaResolver.trim() || undefined)
-      onChanged()
-      if (r.queued) Alert.alert('Guardado sin señal', 'Se enviará al reconectar.')
-      else { await recargar(); setToast('Pendiente resuelto') }
-    } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'No se pudo resolver')
-    } finally { setBusy(null) }
-  }
-
-  const exportarPunch = async () => {
-    setBusy('export-punch')
-    try {
-      const csv = await scheduleService.getPunchCsv(proyecto.proyecto_id)
-      const uri = `${FileSystem.documentDirectory}punch-${proyecto.codigo}.csv`
-      await FileSystem.writeAsStringAsync(uri, csv, { encoding: FileSystem.EncodingType.UTF8 })
-      if (await Sharing.isAvailableAsync()) {
-        await Sharing.shareAsync(uri, { mimeType: 'text/csv', UTI: 'public.comma-separated-values-text', dialogTitle: `Punch list ${proyecto.codigo}` })
-      } else { Alert.alert('No disponible', 'Compartir no está disponible en este dispositivo.') }
-    } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'No se pudo exportar la punch list')
-    } finally { setBusy(null) }
-  }
-
-  // ── Sign-off (I-07) ───────────────────────────────────────────────────────
+  // ── Firmas ──────────────────────────────────────────────────────────────────
+  // Firma de VISITA: alguien del cliente estuvo presente (puede haber muchas, con
+  // pendientes abiertos). Cierre de ENTREGA (I-07): solo con todo inspeccionado y el
+  // punch list en cero (decisión Chali 2026-12-07).
   const abiertos = punch.filter((p) => p.estado === 'abierto').length
-  const puedeEntregar = !!done('I-04') && abiertos === 0
-  const hacerSignoff = () => {
-    if (!firmaCliente.trim()) { Alert.alert('Falta el nombre', 'Ingresá quién recibe la entrega.'); return }
-    setFirmando(true)
+  const pedirFirma = (tipo: 'visita' | 'entrega') => {
+    if (!firmaCliente.trim()) { Alert.alert('Falta el nombre', 'Ingresá quién firma por el cliente.'); return }
+    setFirmando(tipo)
   }
-  const doSignoff = async (firmaUri: string) => {
-    setFirmando(false); setBusy('signoff')
+  const doFirmar = async (firmaUri: string) => {
+    const tipo = firmando
+    setFirmando(null); setBusy('firma')
     try {
-      const r = await scheduleService.signoff(proyecto.proyecto_id, firmaCliente.trim() || undefined, firmaUri)
-      onChanged()
-      if (r.queued) Alert.alert('Guardado sin señal', 'La firma se enviará al reconectar; ahí se confirma la entrega.')
-      else { await recargar(); Alert.alert('¡Entregado!', 'Sign-off del cliente registrado. Proyecto ENTREGADO.') }
+      if (tipo === 'visita') {
+        const r = await scheduleService.firmaVisita(proyecto.proyecto_id, firmaCliente.trim(), firmaUri)
+        onChanged()
+        if (r.queued) Alert.alert('Guardado sin señal', 'La firma se enviará al reconectar.')
+        else { await recargar(); setToast('Visita firmada · se avisó al PM') }
+      } else {
+        const r = await scheduleService.signoff(proyecto.proyecto_id, firmaCliente.trim() || undefined, firmaUri)
+        onChanged()
+        if (r.queued) Alert.alert('Guardado sin señal', 'La firma se enviará al reconectar; ahí se confirma la entrega.')
+        else { await recargar(); Alert.alert('¡Entregado!', 'Entrega cerrada. Proyecto ENTREGADO.') }
+      }
     } catch (err: any) {
-      Alert.alert('Error', err?.response?.data?.message || 'No se pudo registrar el sign-off')
+      Alert.alert('Error', err?.response?.data?.message || 'No se pudo registrar la firma')
     } finally { setBusy(null) }
   }
 
   // ── Derivados para el stepper y la acción contextual ────────────────────────
   const i04 = !!done('I-04'), i07 = !!done('I-07')
-  const itemsDone = totalItems > 0 ? instaladosItems === totalItems : true
-  const doneFlags = [i04, i04 && itemsDone, i04 && abiertos === 0, i07]
+  const itemsDone = totalItems > 0 ? inspeccionados === totalItems : true
+  const puedeEntregar = i04 && itemsDone && abiertos === 0
+  const doneFlags = [i04, i04 && itemsDone, i04 && itemsDone && abiertos === 0, i07]
   const currentIdx = doneFlags.indexOf(false)
-  const NAMES = ['Check-in', 'Instalación', 'Punch', 'Sign-off']
+  const NAMES = ['Check-in', 'Inspección', 'Punch', 'Entrega']
   const steps: Step[] = NAMES.map((name, i) => ({ name, state: doneFlags[i] ? 'done' : i === currentIdx ? 'current' : 'todo' }))
-  const pct = totalItems > 0 ? (instaladosItems / totalItems) * 100 : (i04 ? 100 : 0)
+  const pct = totalItems > 0 ? (inspeccionados / totalItems) * 100 : (i04 ? 100 : 0)
 
   if (loading) return <Screen><Toolbar title={proyecto.codigo} subtitle={proyecto.nombre} onBack={onBack} /><View style={{ flex: 1, paddingTop: insets.top + 62 }}><Spinner /></View></Screen>
 
   return (
     <Screen edges={['bottom']}>
       <Toolbar title={proyecto.codigo} subtitle={proyecto.nombre} onBack={onBack} offlineCount={pendientes} />
-      <ScrollView contentContainerStyle={[styles.content, { paddingTop: insets.top + 62 }]} showsVerticalScrollIndicator={false}>
+      <ScrollView ref={scrollRef} contentContainerStyle={[styles.content, { paddingTop: insets.top + 62 }]} showsVerticalScrollIndicator={false}>
         {/* Acciones de obra (planos / reportar daño) */}
         <View style={styles.acciones}>
           <Pressable onPress={() => nav.navigate('PlanosObra', { proyectoId: proyecto.proyecto_id, codigo: proyecto.codigo })} style={({ pressed }) => [styles.accBtn, pressed && { opacity: 0.6 }]}>
             <Icon name="doc" size={17} color={color.muted} strokeWidth={1.8} />
             <Text style={styles.accText}>Planos</Text>
           </Pressable>
-          <Pressable onPress={() => nav.navigate('ReporteObra', { proyectoId: proyecto.proyecto_id, codigo: proyecto.codigo, nombre: proyecto.nombre })} style={({ pressed }) => [styles.accBtn, pressed && { opacity: 0.6 }]}>
+          <Pressable onPress={observacionGeneral} style={({ pressed }) => [styles.accBtn, pressed && { opacity: 0.6 }]}>
             <Icon name="alert" size={17} color={color.coral} strokeWidth={1.8} />
-            <Text style={styles.accText}>Reportar daño</Text>
+            <Text style={styles.accText}>Observación general</Text>
           </Pressable>
         </View>
 
@@ -245,143 +163,90 @@ export default function InstallDetailScreen({ proyecto, onBack, onChanged }: Pro
 
         {/* Overview: progreso + stepper */}
         <View style={styles.block}>
-          <Progress label="Avance de instalación" pct={pct} />
-          <View style={{ marginTop: 26 }}><Stepper steps={steps} /></View>
+          <Progress label="Avance de inspección" pct={pct} />
+          <View style={{ marginTop: 26 }}><Stepper steps={steps} onPressStep={irAPaso} /></View>
         </View>
 
         {/* 1. Check-in */}
-        <SectionHeader title="Check-in en obra" style={styles.section} />
+        <View onLayout={marcarSec(0)}><SectionHeader title="Check-in en obra" style={styles.section} /></View>
         {i04 ? (
           <DoneLine text={`Registrado · ${done('I-04')}`} />
         ) : (
           <Text style={styles.hint}>Tomá una foto de llegada para arrancar (queda con tu ubicación).</Text>
         )}
 
-        {/* 2. Instalación por ítem */}
-        <SectionHeader title="Instalación por ítem" count={totalItems > 0 ? `${instaladosItems}/${totalItems}` : undefined} style={styles.section} />
+        {/* 2. Inspección por ítem: cada ítem se abre y se inspecciona en su pantalla */}
+        <View onLayout={marcarSec(1)} />
+        <SectionHeader title="Inspección por ítem" count={totalItems > 0 ? `${inspeccionados}/${totalItems}` : undefined} style={styles.section} />
         {!i04 ? <Text style={styles.hint}>Primero hacé el check-in.</Text> : totalItems === 0 ? (
-          <Text style={styles.hint}>Este proyecto no tiene ítems de producción cargados.</Text>
+          <Text style={styles.hint}>Este proyecto no tiene ítems cargados.</Text>
         ) : (
           <View>
-            {items.map((item) => {
-              const cargando = busy === `item-${item.op_id}`
-              const subiendo = busy === `foto-${item.op_id}`
-              return (
-                <View key={item.op_id} style={styles.itemRow}>
-                  <View style={styles.itemMain}>
-                    <View style={{ flex: 1, minWidth: 0 }}>
-                      <Text style={styles.itemName}>{item.numero_item}</Text>
-                      <Text style={styles.itemMeta}>{item.cantidad} {item.unidad || 'u.'} · {item.numero_orden}</Text>
-                      {item.instalado ? <View style={{ marginTop: 6 }}><StatusDot colorOverride={color.green} label={item.instalado_at ? `Instalado ${item.instalado_at}` : 'Instalado'} /></View> : null}
-                    </View>
-                    {item.instalado ? (
-                      <SmallBtn label="Deshacer" tone="ghost" loading={cargando} onPress={() => desmarcarItem(item)} />
-                    ) : (
-                      <SmallBtn label="Instalar" tone="gold" loading={cargando} disabled={!i04} onPress={() => instalarItem(item)} />
-                    )}
+            <Text style={styles.hint}>Entrá a cada ítem: sacá fotos, registrá observaciones y terminalo para enviarlo al PM.</Text>
+            {items.map((item) => (
+              <Pressable key={item.op_id} onPress={() => abrirItem(item.op_id)} style={({ pressed }) => [styles.itemNav, pressed && { opacity: 0.6 }]}>
+                <View style={{ flex: 1, minWidth: 0 }}>
+                  <Text style={styles.itemName}>{etiquetaItem(item.numero_item, item.nombre_item)}</Text>
+                  <Text style={styles.itemMeta}>{item.numero_orden}{item.fotos.length ? ` · ${item.fotos.length} foto(s)` : ''}</Text>
+                  <View style={{ marginTop: 6 }}>
+                    {!item.instalado
+                      ? <StatusDot colorOverride={color.muted} label="Sin inspeccionar" />
+                      : item.punch_abiertos > 0
+                        ? <StatusDot colorOverride={color.coral} label={`Inspeccionado · ${item.punch_abiertos} observación(es) abierta(s)`} />
+                        : <StatusDot colorOverride={color.green} label="Inspeccionado OK" />}
                   </View>
-                  {item.instalado ? (
-                    <View style={styles.thumbs}>
-                      {item.fotos.map((f, i) => <Image key={`${item.op_id}-${i}`} source={{ uri: f }} style={styles.thumb} />)}
-                      <Pressable style={styles.addThumb} onPress={() => agregarFoto(item)} disabled={subiendo}>
-                        <Icon name={subiendo ? 'refresh' : 'plus'} size={16} color={color.gold} strokeWidth={2} />
-                      </Pressable>
-                    </View>
-                  ) : null}
-                  <Divider style={{ marginTop: 14 }} />
                 </View>
-              )
-            })}
+                <Icon name="chevron" size={16} color="#6E665C" strokeWidth={1.8} />
+              </Pressable>
+            ))}
           </View>
         )}
 
-        {/* 3. Punch list */}
-        <SectionHeader title="Punch list" count={punch.length || undefined} style={styles.section} />
-        <View style={styles.punchTools}>
-          {punch.length > 0 ? (
-            <Pressable onPress={exportarPunch} disabled={busy === 'export-punch'} style={({ pressed }) => [styles.toolBtn, pressed && { opacity: 0.6 }]}>
-              <Icon name="download" size={15} color={color.muted} strokeWidth={1.8} />
-              <Text style={styles.toolText}>Exportar CSV</Text>
-            </Pressable>
-          ) : <View />}
-          {!done('I-06') ? (
-            <Pressable onPress={() => { setNuevoPunch(''); setNuevoArea(''); setAddPunchOpen(true) }} style={({ pressed }) => [styles.toolBtn, pressed && { opacity: 0.6 }]}>
-              <Icon name="plus" size={15} color={color.gold} strokeWidth={2} />
-              <Text style={[styles.toolText, { color: color.gold }]}>Agregar pendiente</Text>
-            </Pressable>
-          ) : null}
-        </View>
-        {punch.length === 0 ? <Text style={styles.hint}>Sin pendientes cargados.</Text> : punch.map((item) => (
-          <Pressable key={item.id} onPress={() => abrirResolver(item)} style={({ pressed }) => [styles.punchRow, pressed && { opacity: 0.6 }]}>
-            {item.foto_problema_url ? <Image source={{ uri: item.foto_problema_url }} style={styles.punchThumb} /> : <View style={[styles.punchThumb, { backgroundColor: color.stripeA }]} />}
-            <View style={{ flex: 1, minWidth: 0 }}>
-              <Text style={styles.punchDesc} numberOfLines={2}>{item.descripcion}</Text>
-              {item.area ? <Text style={styles.itemMeta}>{item.area}</Text> : null}
-              <View style={{ marginTop: 6 }}><StatusDot estado={item.estado} /></View>
-            </View>
-            <Icon name="chevron" size={16} color="#6E665C" strokeWidth={1.8} />
-          </Pressable>
-        ))}
+        {/* 3. Punch list: se abre en su propia pantalla (ahí se verifican los arreglos) */}
+        <SectionHeader title="Punch list" style={styles.section} />
+        <Pressable onPress={() => nav.navigate('PunchList', { proyecto })} style={({ pressed }) => [styles.itemNav, pressed && { opacity: 0.6 }]}>
+          <View style={{ flex: 1, minWidth: 0 }}>
+            <Text style={styles.itemName}>{punch.length ? `${abiertos} abierta(s) de ${punch.length}` : 'Sin observaciones'}</Text>
+            <Text style={styles.itemMeta}>{abiertos ? 'Tocá para verificar los arreglos' : punch.length ? 'Todas arregladas' : 'Se cargan desde cada ítem o con "Observación general"'}</Text>
+          </View>
+          <Icon name="chevron" size={16} color="#6E665C" strokeWidth={1.8} />
+        </Pressable>
 
-        {/* 4. Sign-off */}
-        <SectionHeader title="Sign-off del cliente" style={styles.section} />
+        {/* 4. Firmas del cliente + entrega */}
+        <View onLayout={marcarSec(3)} />
+        <SectionHeader title="Firmas del cliente" count={firmas.length || undefined} style={styles.section} />
         {i07 ? (
           <DoneLine text={`Entregado · ${done('I-07')}`} tone="green" />
         ) : (
-          <View>
-            <Field label="Quién recibe" value={firmaCliente} onChangeText={setFirmaCliente} placeholder="Nombre de quien recibe la entrega" />
+          <View style={{ gap: 12 }}>
+            <Text style={styles.hint}>La firma deja constancia de que alguien del cliente estuvo en la visita. Se puede firmar aunque haya pendientes.</Text>
+            <Field label="Quién firma" value={firmaCliente} onChangeText={setFirmaCliente} placeholder="Nombre de quien firma por el cliente" />
+            <GhostButton label="Firmar visita" onPress={() => { if (i04 && busy !== 'firma') pedirFirma('visita') }} />
             {!puedeEntregar ? (
-              <Text style={styles.hint}>{!i04 ? 'Falta el check-in.' : `Resolvé los ${abiertos} pendiente(s) del punch list para poder firmar.`}</Text>
+              <Text style={styles.hint}>{!i04 ? 'Falta el check-in.' : !itemsDone ? `Para cerrar la entrega faltan inspeccionar ${totalItems - inspeccionados} ítem(s).` : `Para cerrar la entrega hay que resolver ${abiertos} pendiente(s) del punch list.`}</Text>
             ) : null}
           </View>
         )}
+        {firmas.map((f) => (
+          <View key={f.id} style={styles.firmaRow}>
+            {f.firma_url ? <Image source={{ uri: f.firma_url }} style={styles.firmaImg} resizeMode="contain" /> : <View style={styles.firmaImg} />}
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text style={styles.punchDesc}>{f.nombre_cliente || 'Cliente'}</Text>
+              <Text style={styles.itemMeta}>Visita · {f.created_at}</Text>
+            </View>
+          </View>
+        ))}
       </ScrollView>
 
       {/* Acción contextual = siguiente hito (una sola capa flotante) */}
       {!i04 ? (
         <ContextualAction label="Hacer check-in en obra" kicker="Siguiente paso" onPress={hacerCheckIn} disabled={busy === 'I-04'} />
       ) : !i07 && puedeEntregar ? (
-        <ContextualAction label="Firmar entrega" kicker="Siguiente paso" onPress={hacerSignoff} disabled={busy === 'signoff'} />
+        <ContextualAction label="Cerrar entrega" kicker="Todo verificado y sin pendientes" onPress={() => pedirFirma('entrega')} disabled={busy === 'firma'} />
       ) : null}
 
       {/* Firma del cliente */}
-      <SignaturePad visible={firmando} titulo={`Firma — ${proyecto.codigo}`} onCancel={() => setFirmando(false)} onSave={doSignoff} />
-
-      {/* Detalle / resolución de un pendiente (bottom sheet) */}
-      <BottomSheet visible={!!resolviendo} onClose={() => setResolviendo(null)}>
-        {resolviendo ? (
-          <View style={{ paddingBottom: 8 }}>
-            <StatusDot estado={resolviendo.estado} />
-            <Text style={[styles.sheetTitle, { marginTop: 10 }]}>{resolviendo.descripcion}</Text>
-            {resolviendo.area ? <Text style={styles.sheetMeta}>{resolviendo.area}</Text> : null}
-            {resolviendo.foto_problema_url ? <Image source={{ uri: resolviendo.foto_problema_url }} style={styles.sheetPhoto} /> : null}
-            {resolviendo.estado === 'resuelto' ? (
-              <View>
-                {resolviendo.nota_resuelto ? <Text style={styles.sheetNota}>Resuelto: {resolviendo.nota_resuelto}</Text> : null}
-                {resolviendo.foto_resuelto_url ? <Image source={{ uri: resolviendo.foto_resuelto_url }} style={styles.sheetPhoto} /> : null}
-                <GhostButton label="Cerrar" onPress={() => setResolviendo(null)} />
-              </View>
-            ) : (
-              <View style={{ gap: 12, marginTop: 14 }}>
-                <Field placeholder="Nota de cómo se resolvió (opcional)…" value={notaResolver} onChangeText={setNotaResolver} multiline />
-                <PrimaryButton label="Marcar como resuelto" icon="check" onPress={() => doResolver(false)} />
-                <GhostButton label="Adjuntar foto y resolver" onPress={() => doResolver(true)} />
-              </View>
-            )}
-          </View>
-        ) : null}
-      </BottomSheet>
-
-      {/* Agregar pendiente (bottom sheet) */}
-      <BottomSheet visible={addPunchOpen} onClose={() => setAddPunchOpen(false)}>
-        <View style={{ gap: 14, paddingBottom: 8 }}>
-          <Text style={styles.sheetTitle}>Nuevo pendiente</Text>
-          <Field label="Descripción" placeholder="Qué falta o qué está mal…" value={nuevoPunch} onChangeText={setNuevoPunch} multiline />
-          <Field label="Área (opcional)" placeholder="Ej. Depto 12B · Living" value={nuevoArea} onChangeText={setNuevoArea} />
-          <PrimaryButton label="Agregar pendiente" icon="plus" onPress={() => agregarPunch(false)} disabled={busy === 'punch-add'} />
-          <GhostButton label="Tomar foto y agregar" onPress={() => agregarPunch(true)} />
-        </View>
-      </BottomSheet>
+      <SignaturePad visible={!!firmando} titulo={`${firmando === 'entrega' ? 'Entrega' : 'Visita'} — ${proyecto.codigo}`} onCancel={() => setFirmando(null)} onSave={doFirmar} />
 
       {toast ? <Toast message={toast} onDone={() => setToast('')} /> : null}
     </Screen>
@@ -394,17 +259,6 @@ function DoneLine({ text, tone }: { text: string; tone?: 'green' }) {
       <Icon name="check" size={16} color={color.green} strokeWidth={2.4} />
       <Text style={[styles.doneText, tone === 'green' && { color: color.green }]}>{text}</Text>
     </View>
-  )
-}
-
-function SmallBtn({ label, onPress, tone, loading, disabled }: {
-  label: string; onPress: () => void; tone: 'gold' | 'ghost'; loading?: boolean; disabled?: boolean
-}) {
-  return (
-    <Pressable onPress={onPress} disabled={loading || disabled}
-      style={({ pressed }) => [styles.smallBtn, tone === 'gold' ? styles.smallGold : styles.smallGhost, (loading || disabled) && { opacity: 0.4 }, pressed && { opacity: 0.7 }]}>
-      <Text style={[styles.smallText, tone === 'gold' ? { color: color.onGold } : { color: color.muted }]}>{loading ? '…' : label}</Text>
-    </Pressable>
   )
 }
 
@@ -431,6 +285,11 @@ const styles = StyleSheet.create({
   smallBtn: { height: 40, minWidth: 88, paddingHorizontal: 14, borderRadius: 20, alignItems: 'center', justifyContent: 'center' },
   smallGold: { backgroundColor: color.gold },
   smallGhost: { borderWidth: StyleSheet.hairlineWidth * 2, borderColor: 'rgba(245,240,232,0.2)' },
+  smallCoral: { borderWidth: StyleSheet.hairlineWidth * 2, borderColor: color.coral },
+  itemNav: { flexDirection: 'row', alignItems: 'center', gap: 12, paddingVertical: 14, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.line },
+  punchItemTag: { fontFamily: font.bodySemi, fontSize: size.status, color: color.gold, marginBottom: 3 },
+  firmaRow: { flexDirection: 'row', alignItems: 'center', gap: 14, paddingVertical: 12, borderBottomWidth: StyleSheet.hairlineWidth, borderBottomColor: color.line },
+  firmaImg: { width: 72, height: 44, borderRadius: 6, backgroundColor: '#F5F0E8' },
   smallText: { fontFamily: font.bodySemi, fontSize: size.secondary },
 
   punchTools: { flexDirection: 'row', justifyContent: 'space-between', marginBottom: 4 },

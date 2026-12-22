@@ -473,7 +473,9 @@ export default function CronogramaPM({ proyectos, all, plan, planLoading, sel, s
               {hayDeposito && <span className="cpm-modchip"><Wallet size={13} /> Depósito: {dep.confirmado_finanzas ? 'confirmado' : dep.override_pm ? 'abierto a mano' : 'pendiente'}</span>}
               {c.hay && <span className="cpm-modchip"><Package size={13} /> Compras {Math.round(c.pct_disponible * 100)}%</span>}
               {m.hay && <span className="cpm-modchip"><FlaskConical size={13} /> Muestras {m.aprobadas}/{m.total}</span>}
-              {ins.hay && <span className="cpm-modchip"><Wrench size={13} /> Instalación {Math.round(ins.pct * 100)}%{ins.punch_abiertos > 0 ? ` · ${ins.punch_abiertos} punch` : ''}</span>}
+              {ins.hay && <span className="cpm-modchip" role="button" title="Ver la inspección en obra (ítems, fotos, punch, firmas)"
+                style={{ cursor: 'pointer', textDecoration: 'underline', textUnderlineOffset: 2 }}
+                onClick={(e) => { e.stopPropagation(); abrirInstalacion() }}><Wrench size={13} /> Inspección en obra {Math.round(ins.pct * 100)}%{ins.punch_abiertos > 0 ? ` · ${ins.punch_abiertos} abierta(s)` : ''} · ver</span>}
               <span className="cpm-mods-more">{modOpen ? 'ocultar' : 'detalle'}</span>
             </button>
             {modOpen && <div className="cpm-mods-detail">
@@ -484,8 +486,8 @@ export default function CronogramaPM({ proyectos, all, plan, planLoading, sel, s
               </div>}
               {c.hay && <div className="cpm-moddet"><Package size={14} className="cpm-moddet-ic" /><b>Compras.</b> {c.n_materiales} materiales{c.fecha_mto ? ` · MTO ${fmtD(c.fecha_mto)}` : ''} · {c.con_precio} c/precio → {c.en_oc} en OC → {c.recibidos} recibidos{c.en_stock > 0 ? ` (+${c.en_stock} stock)` : ''} · <b>{Math.round(c.pct_disponible * 100)}% disponible</b></div>}
               {m.hay && <div className="cpm-moddet"><FlaskConical size={14} className="cpm-moddet-ic" /><b>Muestras.</b> {m.total} en total · {m.aprobadas} aprobadas{m.pendientes > 0 ? ` · ${m.pendientes} en curso` : ''}{m.rechazadas > 0 ? ` · ${m.rechazadas} rechazadas` : ''}{m.todas_aprobadas ? ' · todas OK ✓' : ''} · <i>no bloquea, corre en paralelo</i></div>}
-              {ins.hay && <div className="cpm-moddet"><Wrench size={14} className="cpm-moddet-ic" /><span><b>Instalación.</b> {ins.instalados} de {ins.total} instalados{ins.fecha_ultima ? ` · última ${fmtD(ins.fecha_ultima)}` : ''}{ins.punch_abiertos > 0 ? ` · ${ins.punch_abiertos} punch abierto${ins.punch_abiertos === 1 ? '' : 's'}` : ''}{ins.completa ? ' · lista ✓' : ''} · <b>{Math.round(ins.pct * 100)}%</b></span>
-                <button className="cpm-modbtn" onClick={abrirInstalacion}><Wrench size={12} /> Ver detalle (ítem×ítem + punch)</button>
+              {ins.hay && <div className="cpm-moddet"><Wrench size={14} className="cpm-moddet-ic" /><span><b>Inspección en obra.</b> {ins.instalados} de {ins.total} inspeccionados{ins.fecha_ultima ? ` · última ${fmtD(ins.fecha_ultima)}` : ''}{ins.punch_abiertos > 0 ? ` · ${ins.punch_abiertos} punch abierto${ins.punch_abiertos === 1 ? '' : 's'}` : ''}{ins.completa ? ' · lista ✓' : ''} · <b>{Math.round(ins.pct * 100)}%</b></span>
+                <button className="cpm-modbtn" onClick={abrirInstalacion}><Wrench size={12} /> Ver inspección en obra</button>
               </div>}
             </div>}
           </div>
