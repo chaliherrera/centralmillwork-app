@@ -11,7 +11,7 @@ const txt = (max: number) => z.string().max(max)
 const datosSchema = z.object({
   envio: txt(40),
   direccion: txt(500).nullable(),
-  numero_item: txt(20),
+  numero_item: txt(40),
   nombre_item: txt(200).nullable(),
   numero: z.number().int().min(1).max(9999),
   total: z.number().int().min(1).max(9999),

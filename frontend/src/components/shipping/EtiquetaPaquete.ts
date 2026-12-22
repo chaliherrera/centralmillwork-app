@@ -219,12 +219,19 @@ function ajustarEtiqueta(et: HTMLElement) {
   const nbox = et.querySelector<HTMLElement>('.nbox')
   const lbl = et.querySelector<HTMLElement>('.lbl')
   const span = lbl?.firstElementChild as HTMLElement | null
-  if (nbox && lbl && span) {
+  const n = et.querySelector<HTMLElement>('.item .n')
+  if (nbox && lbl && span && n) {
     lbl.style.fontSize = '1pt'                      // que no ensanche la caja al medir
+    // Números largos o con letras ("REC-101-A"): el número se achica para no pasar
+    // del 45% del ancho, así no se come el resto de la etiqueta.
+    const maxAncho = et.clientWidth * 0.45
+    const anchoN = nbox.getBoundingClientRect().width
+    if (anchoN > maxAncho) n.style.fontSize = `${46 * maxAncho / anchoN}pt`
     const ancho = nbox.getBoundingClientRect().width // = ancho del número
     lbl.style.fontSize = '20pt'
     const w = span.getBoundingClientRect().width
-    if (w) lbl.style.fontSize = `${20 * ancho / w}pt`
+    // ITEM = ancho exacto del número (tope 26 pt para números muy anchos).
+    if (w) lbl.style.fontSize = `${Math.min(20 * ancho / w, 26)}pt`
   }
   // Nombre del ítem: todo el espacio a la derecha del número.
   const nn = et.querySelector<HTMLElement>('.nn')

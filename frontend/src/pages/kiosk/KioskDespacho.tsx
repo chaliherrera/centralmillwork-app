@@ -9,7 +9,7 @@ import {
   Pencil, ArrowUp, ArrowDown, ArrowRightLeft,
 } from 'lucide-react'
 import { kioskShipping } from '@/services/kioskShipping'
-import { datosEtiqueta, imprimirEtiquetas, cambiosDesdeImpresion, codigoPaquete, type DatosEtiqueta } from '@/components/shipping/EtiquetaPaquete'
+import { datosEtiqueta, imprimirEtiquetas, cambiosDesdeImpresion, codigoPaquete, type DatosEtiqueta, type HuellaEtiqueta } from '@/components/shipping/EtiquetaPaquete'
 import { shippingEtiquetas } from '@/services/shippingEtiquetas'
 import { Printer, Tag } from 'lucide-react'
 import { FotoBoton, FotoGrid } from '@/components/kiosk/shipping/Fotos'
@@ -29,6 +29,10 @@ type Vista = { tipo: 'item'; id: number } | { tipo: 'nuevo' } | { tipo: 'carga' 
 /** El despacho abierto, para lo que lo necesita sin pasarlo por props (etiquetas). */
 const DespachoCtx = createContext<ShippingDespacho | null>(null)
 
+/** Etiquetas mandadas a imprimir que esperan "¿salieron?" (el iPad no avisa si se canceló). */
+type RegistroEtiquetas = { paquete_id: number; datos: HuellaEtiqueta }[]
+const ConfirmarImpresionCtx = createContext<(r: RegistroEtiquetas) => void>(() => {})
+
 /** "1" → "01", como el formulario. */
 const itemLabel = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
 
@@ -42,6 +46,17 @@ export default function KioskDespacho() {
   const refrescar = () => qc.invalidateQueries({ queryKey: key })
 
   const [vista, setVista] = useState<Vista | null>(null)
+  const [porConfirmar, setPorConfirmar] = useState<RegistroEtiquetas | null>(null)
+
+  // Corregir algo de un envío ya firmado borra la firma (hay que volver a firmar): avisarlo.
+  const firmaPrevia = useRef<string | null | undefined>(undefined)
+  useEffect(() => {
+    if (!d) return
+    if (firmaPrevia.current && !d.firma_envio_url && d.estado === 'en_carga') {
+      toast('Se borró la firma del envío por la corrección: hay que volver a firmar en el cierre.', { icon: '✍️', duration: 6000 })
+    }
+    firmaPrevia.current = d.firma_envio_url
+  }, [d])
 
   // Alto real del encabezado (cambia con el notch / safe area) para que la tira
   // de ítems y la lista lateral queden pegadas justo debajo.
@@ -91,6 +106,7 @@ export default function KioskDespacho() {
 
   return (
     <DespachoCtx.Provider value={d}>
+    <ConfirmarImpresionCtx.Provider value={setPorConfirmar}>
     <div className="min-h-[100dvh] bg-gray-100 flex flex-col" style={{ '--hdr': `${altoHeader}px` } as React.CSSProperties}>
       <header ref={headerRef} className="bg-forest-700 text-white px-3 sm:px-5 py-3 flex items-center gap-3 shadow-md sticky top-0 z-30 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <button onClick={() => nav('/kiosk/shipping')} className="p-2.5 rounded-xl hover:bg-forest-600" aria-label="Volver">
@@ -200,6 +216,18 @@ export default function KioskDespacho() {
         </main>
       </div>
     </div>
+    {porConfirmar && (
+      <ConfirmarImpresion
+        n={porConfirmar.length}
+        onSi={() => {
+          const r = porConfirmar
+          setPorConfirmar(null)
+          shippingEtiquetas.registrar(r).then(refrescar).catch(() => null)
+        }}
+        onNo={() => setPorConfirmar(null)}
+      />
+    )}
+    </ConfirmarImpresionCtx.Provider>
     </DespachoCtx.Provider>
   )
 }
@@ -1138,14 +1166,32 @@ function estadoEtiqueta(d: ShippingDespacho, item: ShippingItem, p: ShippingPaqu
 /** Abre el menú de impresión (dentro del toque) y después registra lo impreso. */
 function useImprimir() {
   const d = useContext(DespachoCtx)
-  const qc = useQueryClient()
+  const confirmar = useContext(ConfirmarImpresionCtx)
   return (lista: DatosEtiqueta[]) => {
     if (!d || !lista.length) return
-    const registro = imprimirEtiquetas(lista)
-    shippingEtiquetas.registrar(registro)
-      .then(() => qc.invalidateQueries({ queryKey: ['kiosk', 'shipping', 'despacho', d.id] }))
-      .catch(() => null)
+    // Se marca "impresa" recién cuando el encargado confirma que salió (el iPad no
+    // distingue imprimir de cancelar).
+    confirmar(imprimirEtiquetas(lista))
   }
+}
+
+/** Después del menú de impresión: ¿salieron las etiquetas? */
+function ConfirmarImpresion({ n, onSi, onNo }: { n: number; onSi: () => void; onNo: () => void }) {
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-end sm:items-center justify-center p-4" role="dialog" aria-modal="true">
+      <div className="w-full max-w-sm bg-white rounded-3xl shadow-2xl p-5 space-y-4 text-center">
+        <Printer size={28} className="mx-auto text-[#0a6cdf]" />
+        <div>
+          <p className="text-lg font-semibold text-gray-900">¿Salió{n === 1 ? ' la etiqueta' : `ron las ${n} etiquetas`}?</p>
+          <p className="text-sm text-gray-500 mt-1">Confirmalo cuando {n === 1 ? 'la tengas' : 'las tengas'} en la mano, para que quede registrada{n === 1 ? '' : 's'}.</p>
+        </div>
+        <div className="grid grid-cols-2 gap-2">
+          <button onClick={onNo} className="py-3 rounded-2xl bg-gray-100 text-gray-800 font-semibold active:scale-[0.98]">No salió</button>
+          <button onClick={onSi} className="py-3 rounded-2xl bg-[#0a6cdf] text-white font-semibold active:scale-[0.98]">Sí, salió</button>
+        </div>
+      </div>
+    </div>
+  )
 }
 
 const fmtHora = (s: string) =>

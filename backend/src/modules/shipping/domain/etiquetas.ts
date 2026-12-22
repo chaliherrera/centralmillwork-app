@@ -40,7 +40,12 @@ export interface DatosEtiqueta {
   cantidad: number
 }
 
-/** Guarda que se imprimió la etiqueta de cada paquete y lo que decía. */
+/**
+ * Guarda que se imprimió la etiqueta de cada paquete y lo que decía.
+ * EXCEPCIÓN deliberada a "cerrado = inmutable": también vale en un envío cerrado,
+ * para reimprimir una etiqueta perdida después del cierre. Solo toca los campos
+ * etiqueta_* (no el contenido, la numeración, la carga ni la firma).
+ */
 export async function registrarImpresion(client: PoolClient, etiquetas: { paqueteId: number; datos: DatosEtiqueta }[]) {
   const ids = etiquetas.map((e) => e.paqueteId)
   const { rows } = await client.query(`SELECT id FROM shipping_paquetes WHERE id = ANY($1::int[])`, [ids])

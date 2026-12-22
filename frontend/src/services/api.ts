@@ -22,7 +22,9 @@ api.interceptors.response.use(
   (error: AxiosError<{ message?: string }>) => {
     if (error.response?.status === 401) {
       localStorage.removeItem('cm_token')
-      window.location.href = '/login'
+      // Desde la ficha de un paquete (QR) se vuelve ahí después del login.
+      const p = window.location.pathname
+      window.location.href = p.startsWith('/p/') ? `/login?next=${encodeURIComponent(p)}` : '/login'
       return
     }
     const msg = error.response?.data?.message ?? 'Error de conexión con el servidor'

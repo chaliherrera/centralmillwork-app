@@ -7,7 +7,10 @@ export default function Login() {
   const { login } = useAuth()
   const navigate   = useNavigate()
   // Si llegó acá desde una página protegida (ej. el QR de un paquete), vuelve ahí.
-  const desde = (useLocation().state as { desde?: string } | null)?.desde
+  const loc = useLocation()
+  const pedido = (loc.state as { desde?: string } | null)?.desde ?? new URLSearchParams(loc.search).get('next') ?? ''
+  // Solo se vuelve a la ficha de un paquete (/p/…): nada de redirecciones a otros lados.
+  const desde = /^\/p\/[A-Za-z0-9-]{1,20}$/.test(pedido) ? pedido : null
   const [email, setEmail]       = useState('')
   const [password, setPassword] = useState('')
   const [error, setError]       = useState('')
@@ -25,7 +28,7 @@ export default function Login() {
         u.rol === 'ESTIMADOS' ? '/estimados'
         : u.rol === 'SCHEDULER' || u.rol === 'PROJECT_MANAGEMENT' || u.rol === 'SHOP_MANAGER' ? '/schedule'
         : '/'
-      navigate(desde && desde.startsWith('/') && !desde.startsWith('//') ? desde : landing, { replace: true })
+      navigate(desde ?? landing, { replace: true })
     } catch (err: any) {
       setError(err?.response?.data?.message ?? 'Error al iniciar sesión')
     } finally {
