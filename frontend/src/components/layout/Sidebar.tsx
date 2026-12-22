@@ -49,7 +49,7 @@ const NAV_ITEMS: NavItem[] = [
   { to: '/ordenes-compra', label: 'Órdenes de Compra',  icon: ShoppingCart,    roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','PRODUCTION','CONTABILIDAD','VIEWER'] },
   { to: '/materiales',     label: 'Materiales MTO',     icon: Package,         roles: ['ADMIN','PROCUREMENT','PROJECT_MANAGEMENT','SCHEDULER','PRODUCTION','ENGINEERING','VIEWER'] },
   { to: '/mtos',           label: 'Control MTOs',       icon: Layers,          roles: ['ADMIN','PROCUREMENT','VIEWER'] },
-  { to: '/recepciones',    label: 'Recepciones',        icon: Truck,           roles: ['ADMIN','PROCUREMENT','PRODUCTION','SHOP_MANAGER','VIEWER'] },
+  { to: '/recepciones',    label: 'Recepciones',        icon: Truck,           roles: ['ADMIN','PROCUREMENT','PRODUCTION','SHOP_MANAGER','SCHEDULER','VIEWER'] },
   { to: '/proveedores',    label: 'Proveedores',        icon: Users,           roles: ['ADMIN','PROCUREMENT','VIEWER'] },
   { to: '/produccion',     label: 'Producción',         icon: Factory,         roles: ['ADMIN','SHOP_MANAGER','VIEWER'] },
   { to: '/muestras',       label: 'Muestras',           icon: Beaker,          roles: ['ADMIN','SCHEDULER','ENGINEERING','SHOP_MANAGER','PROCUREMENT','VIEWER'] },
