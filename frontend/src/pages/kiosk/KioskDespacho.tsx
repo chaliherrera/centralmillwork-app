@@ -1,4 +1,4 @@
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
+import { createContext, forwardRef, useContext, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react'
 import { Navigate, useNavigate, useParams } from 'react-router-dom'
 import { useQuery, useQueryClient } from '@tanstack/react-query'
 import toast from 'react-hot-toast'
@@ -8,6 +8,8 @@ import {
   RotateCcw, FileText, Lock, AlertTriangle, ChevronDown, Camera, ClipboardCheck, PenLine,
 } from 'lucide-react'
 import { kioskShipping } from '@/services/kioskShipping'
+import { datosEtiqueta, imprimirEtiqueta } from '@/components/shipping/EtiquetaPaquete'
+import { Printer } from 'lucide-react'
 import { FotoBoton, FotoGrid } from '@/components/kiosk/shipping/Fotos'
 import FirmaPad, { type FirmaPadHandle } from '@/components/kiosk/shipping/FirmaPad'
 import type { ShippingDespacho, ShippingItem, ShippingPaquete, ShippingFoto, ShippingDatosEnvio } from '@/types/shipping'
@@ -21,6 +23,9 @@ import type { ShippingDespacho, ShippingItem, ShippingPaquete, ShippingFoto, Shi
 //   · iPad / Duo abierto (≥768 px): ítems y pasos a la izquierda, trabajo a la derecha.
 
 type Vista = { tipo: 'item'; id: number } | { tipo: 'nuevo' } | { tipo: 'carga' } | { tipo: 'cierre' }
+
+/** El despacho abierto, para lo que lo necesita sin pasarlo por props (etiquetas). */
+const DespachoCtx = createContext<ShippingDespacho | null>(null)
 
 /** "1" → "01", como el formulario. */
 const itemLabel = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
@@ -83,6 +88,7 @@ export default function KioskDespacho() {
   const r = d.resumen
 
   return (
+    <DespachoCtx.Provider value={d}>
     <div className="min-h-[100dvh] bg-gray-100 flex flex-col" style={{ '--hdr': `${altoHeader}px` } as React.CSSProperties}>
       <header ref={headerRef} className="bg-forest-700 text-white px-3 sm:px-5 py-3 flex items-center gap-3 shadow-md sticky top-0 z-30 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <button onClick={() => nav('/kiosk/shipping')} className="p-2.5 rounded-xl hover:bg-forest-600" aria-label="Volver">
@@ -191,6 +197,7 @@ export default function KioskDespacho() {
         </main>
       </div>
     </div>
+    </DespachoCtx.Provider>
   )
 }
 
@@ -491,6 +498,7 @@ function FilaPaquete({ p, bloqueado, mostrarTotal, destacar, onCambio }: {
         <ChevronDown size={18} className={clsx('text-gray-400 transition shrink-0', abierta && 'rotate-180')} />
       </button>
 
+      {abierta && <BotonEtiqueta p={p} />}
       {abierta && (
         <div className="px-4 pb-4 space-y-3 border-t border-gray-100 pt-3">
           {p.notas && <p className="text-sm text-gray-600 italic">{p.notas}</p>}
@@ -964,3 +972,20 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
     </section>
   )
 })
+
+// ─── Etiquetas ───────────────────────────────────────────────────────────────
+
+/** Imprime la etiqueta 4×6 del paquete (AirPrint). El "n de N" es el de este momento. */
+function BotonEtiqueta({ p }: { p: ShippingPaquete }) {
+  const d = useContext(DespachoCtx)
+  const item = d?.items.find((i) => i.id === p.item_id)
+  if (!d || !item) return null
+  return (
+    <div className="px-4 pt-1">
+      <button type="button" onClick={() => imprimirEtiqueta(datosEtiqueta(d, item, p))}
+        className="w-full py-3 rounded-xl border-2 border-forest-300 bg-forest-50 text-forest-800 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
+        <Printer size={18} /> Imprimir etiqueta · Paquete {p.numero} de {p.total}
+      </button>
+    </div>
+  )
+}
