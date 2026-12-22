@@ -38,10 +38,10 @@ export function FotoBoton({ onFiles, label = 'Tomar foto', disabled, subiendo, v
         onClick={() => ref.current?.click()}
         className={clsx(
           'inline-flex items-center justify-center gap-2 font-semibold transition active:scale-[0.97] disabled:opacity-50',
-          variante === 'grande' && 'w-full py-4 rounded-2xl text-base bg-forest-700 text-white',
-          variante === 'chico' && 'px-3 py-2.5 rounded-xl text-sm bg-forest-700 text-white',
-          variante === 'tile' && 'aspect-square w-full rounded-xl border-2 border-dashed border-forest-300 text-forest-600 bg-forest-50 flex-col text-xs',
-          destacar && 'ring-4 ring-gold-400/60 animate-pulse',
+          variante === 'grande' && 'w-full py-4 rounded-2xl text-base bg-[#0a6cdf] text-white',
+          variante === 'chico' && 'px-3 py-2.5 rounded-xl text-sm bg-[#0a6cdf] text-white',
+          variante === 'tile' && 'aspect-square w-full rounded-xl border-2 border-dashed border-[#b9d3f5] text-[#0a6cdf] bg-[#e8f0fc] flex-col text-xs',
+          destacar && 'ring-4 ring-[#0a6cdf]/35 animate-pulse',
         )}
       >
         {subiendo ? <Loader2 size={variante === 'tile' ? 22 : 18} className="animate-spin" /> : <Camera size={variante === 'tile' ? 22 : 18} />}
@@ -65,12 +65,12 @@ export function FotoGrid({ fotos, onBorrar, agregar, columnas = 'grid-cols-3 sm:
     <>
       <div className={clsx('grid gap-2', columnas)}>
         {fotos.map((f) => (
-          <div key={f.id} className="relative aspect-square rounded-xl overflow-hidden bg-gray-200 border border-gray-200">
+          <div key={f.id} className="relative aspect-square rounded-xl overflow-hidden bg-[#e5e5ea] border border-[#e5e5ea]">
             {f.url
               ? <button type="button" className="w-full h-full" onClick={() => setAbierta(f)}>
                   <img src={f.url} alt="" loading="lazy" className="w-full h-full object-cover" />
                 </button>
-              : <div className="w-full h-full flex items-center justify-center text-[10px] text-gray-500 p-1 text-center">Sin vista previa</div>}
+              : <div className="w-full h-full flex items-center justify-center text-[10px] text-[#6e6e73] p-1 text-center">Sin vista previa</div>}
             {onBorrar && (
               <button
                 type="button"

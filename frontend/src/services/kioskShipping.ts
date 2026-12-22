@@ -105,8 +105,17 @@ export const kioskShipping = {
   agregarPaquete: (itemId: number, body: { descripcion: string; cantidad?: number; notas?: string }) =>
     kioskApi.post<{ paquete_id: number }>(`/shipping/items/${itemId}/paquetes`, body).then((r) => r.data),
 
-  actualizarPaquete: (paqueteId: number, cambios: { qc?: boolean; descripcion?: string; cantidad?: number }) =>
+  actualizarPaquete: (paqueteId: number, cambios: { qc?: boolean; descripcion?: string; cantidad?: number; notas?: string | null }) =>
     kioskApi.patch(`/shipping/paquetes/${paqueteId}`, cambios),
+
+  editarItem: (itemId: number, cambios: { numero_item?: string; nombre_item?: string | null }) =>
+    kioskApi.patch(`/shipping/items/${itemId}`, cambios),
+
+  moverPaquete: (paqueteId: number, itemId: number) =>
+    kioskApi.post(`/shipping/paquetes/${paqueteId}/mover`, { item_id: itemId }),
+
+  ordenPaquete: (paqueteId: number, direccion: 'arriba' | 'abajo') =>
+    kioskApi.post(`/shipping/paquetes/${paqueteId}/orden`, { direccion }),
 
   marcarCargado: (paqueteId: number, cargado: boolean) =>
     kioskApi.post(`/shipping/paquetes/${paqueteId}/cargado`, { cargado }),

@@ -3,11 +3,12 @@
 //   · shippingSystemRouter → montado en /api/shipping (usuarios del sistema)
 import { Router } from 'express'
 import { requireRole } from '../../middleware/auth'
+import { kioskRegistrarEtiquetas, fichaPaqueteHandler } from './controllers/etiquetas.controller'
 import {
   requireShippingFlag, requireKioskShipping, uploadFotoShipping,
   kioskHabilitado, kioskBuscarProyectos, kioskItemsSugeridos, kioskListDespachos, getDespachoHandler,
   kioskCrearDespacho, kioskActualizarDatos, kioskMarcarCheck, kioskAgregarItem, kioskEliminarItem, kioskCompletarItem,
-  kioskAgregarPaquete, kioskActualizarPaquete, kioskMarcarCargado, kioskEliminarPaquete,
+  kioskAgregarPaquete, kioskActualizarPaquete, kioskEditarItem, kioskMoverPaquete, kioskOrdenPaquete, kioskMarcarCargado, kioskEliminarPaquete,
   kioskFotoPaquete, kioskFotoGeneral, kioskEliminarFoto, kioskFirma,
   kioskCerrarDespacho, reporteHandler, reportePdfHandler, listDespachosHandler, configHandler,
 } from './controllers/shipping.controller'
@@ -33,12 +34,17 @@ shippingKioskRouter.get('/despachos/:id/reporte', reporteHandler)
 shippingKioskRouter.get('/despachos/:id/pdf', reportePdfHandler)
 shippingKioskRouter.delete('/items/:itemId', kioskEliminarItem)
 shippingKioskRouter.post('/items/:itemId/completar', kioskCompletarItem)
+shippingKioskRouter.patch('/items/:itemId', kioskEditarItem)
 shippingKioskRouter.post('/items/:itemId/paquetes', kioskAgregarPaquete)
 shippingKioskRouter.patch('/paquetes/:paqueteId', kioskActualizarPaquete)
 shippingKioskRouter.post('/paquetes/:paqueteId/cargado', kioskMarcarCargado)
+shippingKioskRouter.post('/paquetes/:paqueteId/mover', kioskMoverPaquete)
+shippingKioskRouter.post('/paquetes/:paqueteId/orden', kioskOrdenPaquete)
 shippingKioskRouter.delete('/paquetes/:paqueteId', kioskEliminarPaquete)
 shippingKioskRouter.post('/paquetes/:paqueteId/fotos', uploadFotoShipping, kioskFotoPaquete)
 shippingKioskRouter.delete('/fotos/:fotoId', kioskEliminarFoto)
+// Etiquetas: registrar las impresas (para avisar si quedan desactualizadas).
+shippingKioskRouter.post('/etiquetas', kioskRegistrarEtiquetas)
 
 // ─── Sistema (web) ───────────────────────────────────────────────────────────
 export const shippingSystemRouter = Router()
@@ -51,3 +57,5 @@ shippingSystemRouter.get('/despachos', VER, listDespachosHandler)
 shippingSystemRouter.get('/despachos/:id', VER, getDespachoHandler)
 shippingSystemRouter.get('/despachos/:id/reporte', VER, reporteHandler)
 shippingSystemRouter.get('/despachos/:id/pdf', VER, reportePdfHandler)
+// Ficha del paquete: lo que abre el QR de la etiqueta (solo lectura, con login).
+shippingSystemRouter.get('/paquetes/:codigo', VER, fichaPaqueteHandler)

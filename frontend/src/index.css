@@ -97,3 +97,12 @@
   .no-scrollbar { scrollbar-width: none; -webkit-overflow-scrolling: touch; }
   .no-scrollbar::-webkit-scrollbar { display: none; }
 }
+
+/* Look Apple (tipografía del sistema) para las pantallas de shipping — igual que el Schedule. */
+.apple-ui {
+  font-family: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Helvetica Neue', Helvetica, Arial, sans-serif;
+  letter-spacing: -0.01em;
+  -webkit-font-smoothing: antialiased;
+  color: #1d1d1f;
+}
+.apple-ui .font-mono { font-family: 'SF Mono', ui-monospace, Menlo, monospace; letter-spacing: 0; }
