@@ -142,11 +142,11 @@ const CSS = `
 #${ID} .item .lbl { display: block; white-space: nowrap; font-weight: 800; line-height: 1; letter-spacing: 0; }
 #${ID} .item .lbl span { display: inline-block; }
 #${ID} .item .n { font-size: 46pt; font-weight: 800; line-height: .95; white-space: nowrap; text-align: center; }
-#${ID} .item .nn { flex: 1; min-width: 0; font-weight: 700; line-height: 1.1; overflow: hidden; display: flex; align-items: center; overflow-wrap: anywhere; }
+#${ID} .item .nn { flex: 1; min-width: 0; font-weight: 700; line-height: 1.1; overflow: hidden; display: flex; align-items: center; overflow-wrap: normal; word-break: normal; hyphens: none; }
 #${ID} .paq { margin-top: 6pt; border: 3px solid #000; border-radius: 6pt; text-align: center; padding: 4pt 0 6pt; }
 #${ID} .paq .v { font-size: 40pt; font-weight: 800; line-height: 1; }
 #${ID} .cont { margin-top: 5pt; flex: 1; min-height: 0; display: flex; flex-direction: column; }
-#${ID} .cont .t { flex: 1; min-height: 0; overflow: hidden; font-weight: 700; line-height: 1.1; margin-top: 2pt; overflow-wrap: anywhere; }
+#${ID} .cont .t { flex: 1; min-height: 0; overflow: hidden; font-weight: 700; line-height: 1.1; margin-top: 2pt; overflow-wrap: normal; word-break: normal; hyphens: none; }
 #${ID} .pie { display: flex; align-items: stretch; border-top: 2px solid #000; padding-top: 4pt; gap: 8pt; height: 1.2in; box-sizing: content-box; }
 #${ID} .pie .dat { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; font-weight: 800; }
 #${ID} .pie .dat > div { white-space: nowrap; line-height: 1; overflow: hidden; }
@@ -234,13 +234,28 @@ function ajustarEtiqueta(et: HTMLElement) {
     if (w) lbl.style.fontSize = `${Math.min(20 * ancho / w, 26)}pt`
   }
   // Nombre del ítem: todo el espacio a la derecha del número.
+  // El alto queda FIJO al del recuadro del número: si no, la caja crece con el texto,
+  // "siempre entra" y el nombre se agranda hasta empujar el QR fuera de la etiqueta
+  // (pasó en el iPad con "Reception desk", partido en "Recept / ion / desk").
+  // Las palabras no se parten: si una no entra a lo ancho, se achica la letra.
   const nn = et.querySelector<HTMLElement>('.nn')
-  if (nn) ajustar(nn, 8, 60)
+  if (nn) {
+    const alto = nbox ? nbox.getBoundingClientRect().height : 0
+    if (alto) { nn.style.height = `${alto}px`; nn.style.maxHeight = `${alto}px` }
+    ajustar(nn, 8, 34)   // tope 34 pt (pedido de Chali 21-12): nunca más grande que esto
+  }
   // Contenido: la mayor parte del espacio debajo de PACKAGE.
   const t = et.querySelector<HTMLElement>('.cont .t')
   if (t) ajustar(t, 10, 120)
   // Código, cantidad y fecha: el espacio a la izquierda del QR.
   et.querySelectorAll<HTMLElement>('.pie .dat > div').forEach((c) => llenarLinea(c, 72))
+  // Red de seguridad: si algo igual se pasa del alto de la etiqueta, achicar nombre
+  // y contenido hasta que el pie (código + QR) quede entero adentro.
+  for (let i = 0; i < 20 && et.scrollHeight > et.clientHeight + 0.5; i++) {
+    for (const el of [nn, t]) if (el) el.style.fontSize = `${Math.max(6, parseFloat(el.style.fontSize || '12') * 0.9)}pt`
+  }
+  // Una palabra que ni al mínimo entra a lo ancho: recién ahí se permite partirla.
+  for (const el of [nn, t]) if (el && el.scrollWidth > el.clientWidth + 0.5) el.style.overflowWrap = 'anywhere'
 }
 
 /**
