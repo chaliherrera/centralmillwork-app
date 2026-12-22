@@ -14,6 +14,7 @@
 import fs from 'fs'
 import path from 'path'
 import { getDespacho, TZ_TALLER, CHECKLIST } from './despachos'
+import { codigoPaquete } from './etiquetas'
 
 // Logo embebido (17 KB): el documento se ve igual impreso, en otra pestaña o descargado.
 let logoDataUri: string | null = null
@@ -147,7 +148,7 @@ export async function renderReporteDespacho(id: number): Promise<string> {
         ${paqs.map((p, i) => `
         <tr>
           ${i === 0 ? `<td class="c-item" rowspan="${paqs.length}"><div class="vert">ITEM ${esc(itemLabel(it.numero_item))}</div></td>` : ''}
-          <td class="c-pkg">( ${p.numero} ) of ( ${p.total} )</td>
+          <td class="c-pkg">( ${p.numero} ) of ( ${p.total} )<div class="small soft">${codigoPaquete(p.id)}</div></td>
           <td>${esc(p.descripcion)}${p.notas ? `<div class="small soft">${esc(p.notas)}</div>` : ''}</td>
           <td class="c-qty">${esc(p.cantidad)}</td>
           <td class="c-v">${box(p.qc)}</td><td class="c-v">${box(p.fotos.length > 0)}</td>

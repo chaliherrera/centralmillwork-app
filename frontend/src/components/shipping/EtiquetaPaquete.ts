@@ -1,17 +1,24 @@
-// Etiqueta de un paquete del despacho (Chali 2026-12-21): 4" × 6", solo texto, para la
+// Etiqueta de un paquete del despacho (Chali 2026-12-21): 4" × 6", texto + QR, para la
 // impresora de etiquetas por AirPrint (Rollo Wireless) desde el iPad del kiosko.
 //
 // Por qué así: una página web no puede mandar a imprimir sola (Apple siempre muestra el
 // menú de impresión), así que se usa window.print() del navegador. Para que imprima SOLO
-// la etiqueta, se agrega un bloque al <body> que en pantalla no se ve y, al imprimir, es
+// las etiquetas, se agrega un bloque al <body> que en pantalla no se ve y, al imprimir, es
 // lo único visible (el resto de la app se oculta con @media print). No pide nada al
-// servidor: todo sale del despacho ya cargado → window.print() se llama dentro del mismo
-// toque, que es lo que Safari exige.
+// servidor antes de imprimir: todo sale del despacho ya cargado → window.print() se llama
+// dentro del mismo toque, que es lo que Safari exige.
+//
+//   · Código fijo del paquete (P-000123): sale del id, nunca cambia.
+//   · QR: abre la ficha del paquete en la web (/p/P-000123, pide login).
+//   · Huella: lo que dice la etiqueta. Si cambia después de imprimir → "desactualizada".
 //
 // Es un módulo sin React a propósito: lo puede usar cualquier pantalla (kiosko, web,
 // obra) con solo armar un DatosEtiqueta.
 
+import QRCode from 'qrcode'
+
 export interface DatosEtiqueta {
+  paqueteId: number
   proyectoCodigo: string        // "26-562"
   proyectoNombre: string
   cliente?: string | null
@@ -26,19 +33,38 @@ export interface DatosEtiqueta {
   fecha?: string                // MM/DD/YYYY (por defecto: hoy, hora del taller)
 }
 
+/** Lo que dice la etiqueta (se guarda al imprimir y se compara después). */
+export interface HuellaEtiqueta {
+  envio: string
+  direccion: string | null
+  numero_item: string
+  nombre_item: string | null
+  numero: number
+  total: number
+  descripcion: string
+  cantidad: number
+}
+
 const ID = 'cm-etiqueta-print'
 const TZ = 'America/Chicago'
 
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!))
 const itemLabel = (n: string) => (/^\d$/.test(n) ? `0${n}` : n)
 
+/** id 123 → "P-000123" (igual que el backend). */
+export const codigoPaquete = (id: number) => `P-${String(id).padStart(6, '0')}`
+
+/** Link de la ficha del paquete (lo que abre el QR). */
+export const urlFicha = (id: number) => `${window.location.origin}/p/${codigoPaquete(id)}`
+
 /** Arma los datos de la etiqueta a partir de un despacho, un ítem y un paquete. */
 export function datosEtiqueta(
   d: { proyecto_codigo_corto: string; proyecto_nombre: string; cliente?: string | null; numero: string; direccion_entrega?: string | null },
   item: { numero_item: string; nombre_item?: string | null },
-  p: { numero: number; total: number; descripcion: string; cantidad: number },
+  p: { id: number; numero: number; total: number; descripcion: string; cantidad: number },
 ): DatosEtiqueta {
   return {
+    paqueteId: p.id,
     proyectoCodigo: d.proyecto_codigo_corto,
     proyectoNombre: d.proyecto_nombre,
     cliente: d.cliente,
@@ -53,6 +79,44 @@ export function datosEtiqueta(
   }
 }
 
+export function huella(e: DatosEtiqueta): HuellaEtiqueta {
+  return {
+    envio: e.numeroEnvio,
+    direccion: e.direccion?.trim() || null,
+    numero_item: e.numeroItem,
+    nombre_item: e.nombreItem?.trim() || null,
+    numero: e.paquete,
+    total: e.totalPaquetes,
+    descripcion: e.descripcion,
+    cantidad: Number(e.cantidad),
+  }
+}
+
+const NOMBRES: Record<keyof HuellaEtiqueta, string> = {
+  envio: 'el envío', direccion: 'la dirección', numero_item: 'el número de ítem', nombre_item: 'el nombre del ítem',
+  numero: 'el número de paquete', total: 'el total de paquetes', descripcion: 'el contenido', cantidad: 'la cantidad',
+}
+
+/** Qué cambió desde la última impresión ([] = la etiqueta impresa sigue siendo correcta). */
+export function cambiosDesdeImpresion(impresa: Partial<HuellaEtiqueta> | null | undefined, actual: DatosEtiqueta): string[] {
+  if (!impresa) return []
+  const h = huella(actual)
+  return (Object.keys(h) as (keyof HuellaEtiqueta)[])
+    .filter((k) => String(impresa[k] ?? '') !== String(h[k] ?? ''))
+    .map((k) => NOMBRES[k])
+}
+
+/** QR como SVG (sincrónico, para poder imprimir dentro del mismo toque). */
+function qrSvg(texto: string): string {
+  const { modules } = QRCode.create(texto, { errorCorrectionLevel: 'M' })
+  const n = modules.size
+  const q = 2 // margen (quiet zone) en módulos
+  let d = ''
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (modules.get(y, x)) d += `M${x + q} ${y + q}h1v1h-1z`
+  const t = n + q * 2
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`
+}
+
 const CSS = `
 #${ID} { display: none; }
 @media print {
@@ -60,6 +124,8 @@ const CSS = `
   html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
   body > *:not(#${ID}) { display: none !important; }
   #${ID} { display: block !important; }
+  #${ID} .et { break-after: page; page-break-after: always; }
+  #${ID} .et:last-child { break-after: auto; page-break-after: auto; }
 }
 #${ID} .et { box-sizing: border-box; width: 4in; height: 6in; padding: 0.16in 0.18in; overflow: hidden;
   font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; color: #000; display: flex; flex-direction: column; }
@@ -78,7 +144,11 @@ const CSS = `
 #${ID} .paq .v { font-size: 40pt; font-weight: 800; line-height: 1; }
 #${ID} .cont { margin-top: 7pt; flex: 1; min-height: 0; overflow: hidden; }
 #${ID} .cont .t { font-size: 13pt; font-weight: 600; line-height: 1.2; margin-top: 2pt; }
-#${ID} .pie { display: flex; justify-content: space-between; align-items: baseline; border-top: 2px solid #000; padding-top: 3pt; font-size: 10pt; font-weight: 700; }
+#${ID} .pie { display: flex; justify-content: space-between; align-items: flex-end; border-top: 2px solid #000; padding-top: 4pt; gap: 8pt; }
+#${ID} .pie .dat { font-size: 10pt; font-weight: 700; line-height: 1.35; }
+#${ID} .pie .pc { font-family: ui-monospace, Menlo, monospace; font-size: 13pt; font-weight: 800; letter-spacing: .02em; }
+#${ID} .qr { width: 1.05in; text-align: center; }
+#${ID} .qr svg { width: 1.05in; height: 1.05in; display: block; }
 `
 
 function html(e: DatosEtiqueta): string {
@@ -99,12 +169,22 @@ function html(e: DatosEtiqueta): string {
   </div>
   <div class="paq"><div class="k">Package</div><div class="v">${e.paquete} OF ${e.totalPaquetes}</div></div>
   <div class="cont"><div class="k">Contents</div><div class="t">${esc(e.descripcion)}</div></div>
-  <div class="pie"><span>QTY: ${e.cantidad}</span><span>${esc(fecha)}</span></div>
+  <div class="pie">
+    <div class="dat">
+      <div class="pc">${codigoPaquete(e.paqueteId)}</div>
+      <div>QTY: ${e.cantidad}</div>
+      <div>${esc(fecha)}</div>
+    </div>
+    <div class="qr">${qrSvg(urlFicha(e.paqueteId))}</div>
+  </div>
 </div>`
 }
 
-/** Prepara la etiqueta y abre el menú de impresión del iPad. Llamar DENTRO del toque. */
-export function imprimirEtiqueta(e: DatosEtiqueta) {
+/**
+ * Prepara una o varias etiquetas (una por hoja) y abre el menú de impresión del iPad.
+ * Llamar DENTRO del toque. Devuelve la huella de cada una para registrarla.
+ */
+export function imprimirEtiquetas(lista: DatosEtiqueta[]): { paquete_id: number; datos: HuellaEtiqueta }[] {
   document.getElementById(ID)?.remove()
   if (!document.getElementById(`${ID}-css`)) {
     const st = document.createElement('style')
@@ -114,9 +194,13 @@ export function imprimirEtiqueta(e: DatosEtiqueta) {
   }
   const div = document.createElement('div')
   div.id = ID
-  div.innerHTML = html(e)
+  div.innerHTML = lista.map(html).join('')
   document.body.appendChild(div)
   const limpiar = () => { div.remove(); window.removeEventListener('afterprint', limpiar) }
   window.addEventListener('afterprint', limpiar)
   window.print()
+  return lista.map((e) => ({ paquete_id: e.paqueteId, datos: huella(e) }))
 }
+
+/** Una sola etiqueta. */
+export const imprimirEtiqueta = (e: DatosEtiqueta) => imprimirEtiquetas([e])

@@ -48,7 +48,8 @@ type TabKey = 'materialesporitem' | 'envios' | 'timeline' | 'porlote' | 'items' 
 export default function ProyectoDetalle() {
   const { id } = useParams<{ id: string }>()
   const proyectoId = parseInt(id ?? '0')
-  const [tab, setTab] = useState<TabKey>('materialesporitem')
+  // ?tab=envios → abre directo en Envíos (link "Ver el envío completo" de la ficha del paquete).
+  const [tab, setTab] = useState<TabKey>(() => (new URLSearchParams(window.location.search).get('tab') === 'envios' ? 'envios' : 'materialesporitem'))
 
   const { data: resumenData, isLoading } = useQuery({
     queryKey: ['proyecto-detalle', proyectoId, 'resumen'],

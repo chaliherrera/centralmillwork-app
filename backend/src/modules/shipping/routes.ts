@@ -3,6 +3,7 @@
 //   · shippingSystemRouter → montado en /api/shipping (usuarios del sistema)
 import { Router } from 'express'
 import { requireRole } from '../../middleware/auth'
+import { kioskRegistrarEtiquetas, fichaPaqueteHandler } from './controllers/etiquetas.controller'
 import {
   requireShippingFlag, requireKioskShipping, uploadFotoShipping,
   kioskHabilitado, kioskBuscarProyectos, kioskItemsSugeridos, kioskListDespachos, getDespachoHandler,
@@ -39,6 +40,8 @@ shippingKioskRouter.post('/paquetes/:paqueteId/cargado', kioskMarcarCargado)
 shippingKioskRouter.delete('/paquetes/:paqueteId', kioskEliminarPaquete)
 shippingKioskRouter.post('/paquetes/:paqueteId/fotos', uploadFotoShipping, kioskFotoPaquete)
 shippingKioskRouter.delete('/fotos/:fotoId', kioskEliminarFoto)
+// Etiquetas: registrar las impresas (para avisar si quedan desactualizadas).
+shippingKioskRouter.post('/etiquetas', kioskRegistrarEtiquetas)
 
 // ─── Sistema (web) ───────────────────────────────────────────────────────────
 export const shippingSystemRouter = Router()
@@ -51,3 +54,5 @@ shippingSystemRouter.get('/despachos', VER, listDespachosHandler)
 shippingSystemRouter.get('/despachos/:id', VER, getDespachoHandler)
 shippingSystemRouter.get('/despachos/:id/reporte', VER, reporteHandler)
 shippingSystemRouter.get('/despachos/:id/pdf', VER, reportePdfHandler)
+// Ficha del paquete: lo que abre el QR de la etiqueta (solo lectura, con login).
+shippingSystemRouter.get('/paquetes/:codigo', VER, fichaPaqueteHandler)

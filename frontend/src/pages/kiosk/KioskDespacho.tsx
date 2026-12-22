@@ -8,8 +8,9 @@ import {
   RotateCcw, FileText, Lock, AlertTriangle, ChevronDown, Camera, ClipboardCheck, PenLine,
 } from 'lucide-react'
 import { kioskShipping } from '@/services/kioskShipping'
-import { datosEtiqueta, imprimirEtiqueta } from '@/components/shipping/EtiquetaPaquete'
-import { Printer } from 'lucide-react'
+import { datosEtiqueta, imprimirEtiquetas, cambiosDesdeImpresion, codigoPaquete, type DatosEtiqueta } from '@/components/shipping/EtiquetaPaquete'
+import { shippingEtiquetas } from '@/services/shippingEtiquetas'
+import { Printer, Tag } from 'lucide-react'
 import { FotoBoton, FotoGrid } from '@/components/kiosk/shipping/Fotos'
 import FirmaPad, { type FirmaPadHandle } from '@/components/kiosk/shipping/FirmaPad'
 import type { ShippingDespacho, ShippingItem, ShippingPaquete, ShippingFoto, ShippingDatosEnvio } from '@/types/shipping'
@@ -418,6 +419,8 @@ function ItemEditor({ item, onCambio, onTerminado }: { item: ShippingItem; onCam
             <Plus size={22} /> Agregar paquete {item.paquetes.length + 1}
           </button>)}
 
+      <EtiquetasItem item={item} />
+
       {/* Barra de acción: ✓ terminar ítem */}
       <div className="sticky bottom-0 -mx-3 sm:mx-0 px-3 sm:px-0 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] bg-gradient-to-t from-gray-100 via-gray-100 to-transparent">
         {item.completo ? (
@@ -643,6 +646,7 @@ function PasoCarga({ d, onCambio, onIrCierre }: { d: ShippingDespacho; onCambio:
                 </span>
                 <span className="shrink-0 text-sm font-bold text-gray-700 tabular-nums whitespace-nowrap">{p.numero} de {p.total}</span>
                 <span className="min-w-0 flex-1 text-gray-900 break-words">{p.descripcion}</span>
+                <span className="font-mono text-xs text-gray-500 shrink-0">{codigoPaquete(p.id)}</span>
                 <span className="text-xs text-gray-400 shrink-0">×{p.cantidad}</span>
               </button>
             ))}
@@ -975,17 +979,102 @@ const DatosEnvio = forwardRef<DatosEnvioHandle, { d: ShippingDespacho; onCambio:
 
 // ─── Etiquetas ───────────────────────────────────────────────────────────────
 
-/** Imprime la etiqueta 4×6 del paquete (AirPrint). El "n de N" es el de este momento. */
+type EstadoEtiqueta = { datos: DatosEtiqueta; impresa: boolean; cambios: string[] }
+
+/** Datos de la etiqueta de cada paquete y si la impresa quedó desactualizada. */
+function estadoEtiqueta(d: ShippingDespacho, item: ShippingItem, p: ShippingPaquete): EstadoEtiqueta {
+  const datos = datosEtiqueta(d, item, p)
+  return { datos, impresa: !!p.etiqueta_impresa_at, cambios: cambiosDesdeImpresion(p.etiqueta_datos as never, datos) }
+}
+
+/** Abre el menú de impresión (dentro del toque) y después registra lo impreso. */
+function useImprimir() {
+  const d = useContext(DespachoCtx)
+  const qc = useQueryClient()
+  return (lista: DatosEtiqueta[]) => {
+    if (!d || !lista.length) return
+    const registro = imprimirEtiquetas(lista)
+    shippingEtiquetas.registrar(registro)
+      .then(() => qc.invalidateQueries({ queryKey: ['kiosk', 'shipping', 'despacho', d.id] }))
+      .catch(() => null)
+  }
+}
+
+const fmtHora = (s: string) =>
+  new Date(s).toLocaleString('en-US', { timeZone: 'America/Chicago', month: '2-digit', day: '2-digit', hour: 'numeric', minute: '2-digit' })
+
+/** Etiqueta de un paquete: código fijo, estado (impresa / desactualizada) e imprimir. */
 function BotonEtiqueta({ p }: { p: ShippingPaquete }) {
   const d = useContext(DespachoCtx)
+  const imprimir = useImprimir()
   const item = d?.items.find((i) => i.id === p.item_id)
   if (!d || !item) return null
+  const e = estadoEtiqueta(d, item, p)
+  const vieja = e.impresa && e.cambios.length > 0
   return (
-    <div className="px-4 pt-1">
-      <button type="button" onClick={() => imprimirEtiqueta(datosEtiqueta(d, item, p))}
-        className="w-full py-3 rounded-xl border-2 border-forest-300 bg-forest-50 text-forest-800 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
-        <Printer size={18} /> Imprimir etiqueta · Paquete {p.numero} de {p.total}
+    <div className="px-4 pt-1 space-y-2">
+      <div className="flex items-center gap-2 flex-wrap text-sm">
+        <span className="inline-flex items-center gap-1.5 font-mono font-semibold text-gray-700 bg-gray-100 rounded-lg px-2 py-1">
+          <Tag size={14} /> {codigoPaquete(p.id)}
+        </span>
+        {!e.impresa && <span className="text-gray-500">Etiqueta sin imprimir</span>}
+        {e.impresa && !vieja && (
+          <span className="text-emerald-700 font-medium">✓ Etiqueta impresa {fmtHora(p.etiqueta_impresa_at!)}</span>
+        )}
+      </div>
+      {vieja && (
+        <p className="text-sm text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+          <AlertTriangle size={15} className="inline -mt-0.5 mr-1" />
+          La etiqueta impresa quedó desactualizada (cambió {e.cambios.join(', ')}). Reimprimila y reemplazala.
+        </p>
+      )}
+      {!e.impresa && !p.fotos.length && (
+        <p className="text-xs text-gray-500">Pegá la etiqueta en el paquete antes de sacarle la foto: así queda la prueba de qué caja es.</p>
+      )}
+      <button type="button" onClick={() => imprimir([e.datos])}
+        className={clsx('w-full py-3 rounded-xl border-2 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]',
+          vieja ? 'border-amber-400 bg-amber-100 text-amber-900' : 'border-forest-300 bg-forest-50 text-forest-800')}>
+        <Printer size={18} /> {e.impresa ? 'Reimprimir' : 'Imprimir'} etiqueta · Paquete {p.numero} de {p.total}
       </button>
+    </div>
+  )
+}
+
+/** Resumen de etiquetas del ítem + imprimir todas / solo las desactualizadas. */
+function EtiquetasItem({ item }: { item: ShippingItem }) {
+  const d = useContext(DespachoCtx)
+  const imprimir = useImprimir()
+  if (!d || !item.paquetes.length) return null
+  const estados = item.paquetes.map((p) => estadoEtiqueta(d, item, p))
+  const sinImprimir = estados.filter((e) => !e.impresa)
+  const viejas = estados.filter((e) => e.impresa && e.cambios.length > 0)
+  const ok = estados.length - sinImprimir.length - viejas.length
+  return (
+    <div className="bg-white rounded-2xl border-2 border-gray-200 p-4 space-y-3">
+      <div className="flex items-center gap-2 flex-wrap">
+        <Tag size={18} className="text-forest-700" />
+        <span className="font-semibold text-gray-900">Etiquetas</span>
+        <span className="text-sm text-gray-500">{ok} de {estados.length} al día</span>
+        {viejas.length > 0 && <span className="text-xs font-semibold text-amber-800 bg-amber-100 px-2 py-0.5 rounded-full">{viejas.length} desactualizada{viejas.length === 1 ? '' : 's'}</span>}
+        {sinImprimir.length > 0 && <span className="text-xs font-semibold text-gray-700 bg-gray-100 px-2 py-0.5 rounded-full">{sinImprimir.length} sin imprimir</span>}
+      </div>
+      {!item.completo && (
+        <p className="text-xs text-gray-500">Mientras el ítem esté abierto el total de paquetes puede cambiar. Lo más seguro: imprimir cada etiqueta al registrar el paquete y pegarla antes de la foto.</p>
+      )}
+      <div className="grid gap-2 sm:grid-cols-2">
+        {viejas.length > 0 && (
+          <button type="button" onClick={() => imprimir(viejas.map((e) => e.datos))}
+            className="py-3 rounded-xl border-2 border-amber-400 bg-amber-100 text-amber-900 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
+            <Printer size={18} /> Reimprimir desactualizadas ({viejas.length})
+          </button>
+        )}
+        {item.completo && (
+          <button type="button" onClick={() => imprimir(estados.map((e) => e.datos))}
+            className="py-3 rounded-xl border-2 border-forest-300 bg-forest-50 text-forest-800 font-semibold flex items-center justify-center gap-2 active:scale-[0.99]">
+            <Printer size={18} /> Imprimir todas las del ítem ({estados.length})
+          </button>
+        )}
+      </div>
     </div>
   )
 }
