@@ -14,6 +14,7 @@
 import fs from 'fs'
 import path from 'path'
 import { getDespacho, TZ_TALLER, CHECKLIST } from './despachos'
+import { codigoPaquete } from './etiquetas'
 
 // pdfkit y sharp están en el package.json de la raíz; pdfkit no trae tipos.
 // eslint-disable-next-line @typescript-eslint/no-var-requires
@@ -229,7 +230,9 @@ export async function renderPdfDespacho(id: number): Promise<{ pdf: Buffer; file
       for (const p of filas) {
         for (let i = 1; i < cols.length; i++) celda(xs[i], y, cols[i].w, RH)
         doc.font('Helvetica').fontSize(9).fillColor('#111111')
-          .text(`( ${p.numero} ) of ( ${p.total} )`, xs[1], y + 8, { width: cols[1].w, align: 'center' })
+          .text(`( ${p.numero} ) of ( ${p.total} )`, xs[1], y + 3, { width: cols[1].w, align: 'center' })
+        doc.fontSize(7).fillColor(SUAVE).text(codigoPaquete(p.id), xs[1], y + 13, { width: cols[1].w, align: 'center' })
+        doc.fontSize(9).fillColor('#111111')
         doc.text(txt(p.descripcion), xs[2] + 5, y + (p.notas ? 3 : 8), { width: cols[2].w - 10, height: 11, ellipsis: true })
         if (p.notas) doc.fontSize(7.5).fillColor(SUAVE).text(txt(p.notas), xs[2] + 5, y + 13, { width: cols[2].w - 10, height: 9, ellipsis: true })
         doc.fontSize(9).fillColor('#111111').text(txt(p.cantidad), xs[3], y + 8, { width: cols[3].w, align: 'center' })

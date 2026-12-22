@@ -48,6 +48,10 @@ export interface ShippingPaquete {
   cargado_por_nombre: string | null
   created_at: string
   fotos: ShippingFoto[]
+  // Etiqueta (migr 129): última impresión y lo que decía.
+  etiqueta_impresa_at?: string | null
+  etiqueta_datos?: Record<string, unknown> | null
+  etiqueta_impresiones?: number
 }
 
 export interface ShippingCheckDef { clave: string; en: string; es: string }
@@ -131,3 +135,12 @@ export interface ShippingDespacho {
 export type ShippingDatosEnvio = Partial<Pick<ShippingDespacho,
   'destino' | 'direccion_entrega' | 'chofer' | 'chofer_telefono' | 'transportista' | 'patente'
   | 'precinto' | 'bol' | 'preparado_por' | 'cargado_por' | 'notas'>>
+
+/** Ficha de un paquete (lo que abre el QR de la etiqueta). */
+export interface FichaPaquete {
+  codigo: string
+  despacho: Pick<ShippingDespacho, 'id' | 'numero' | 'estado' | 'proyecto_id' | 'proyecto_codigo' | 'proyecto_codigo_corto'
+    | 'proyecto_nombre' | 'cliente' | 'destino' | 'direccion_entrega' | 'chofer' | 'transportista' | 'created_at' | 'cerrado_at'>
+  item: { id: number; numero_item: string; nombre_item: string | null; completo: boolean; paquetes: number }
+  paquete: ShippingPaquete
+}

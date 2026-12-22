@@ -85,22 +85,22 @@ export default function DocumentoDespacho({ cargar, cargarPdf, nombre }: {
     return <div className="flex items-center gap-2 text-red-700 bg-red-50 rounded-xl p-4"><AlertCircle size={18} /> {error}</div>
   }
   if (!html) {
-    return <div className="flex items-center justify-center py-20"><Loader2 size={28} className="animate-spin text-forest-600" /></div>
+    return <div className="flex items-center justify-center py-20"><Loader2 size={28} className="animate-spin text-[#0a6cdf]" /></div>
   }
   return (
     <div className="flex flex-col gap-3 h-full">
       <div className="flex gap-2 flex-wrap">
         {cargarPdf && (
           <button onClick={compartir} disabled={!pdf}
-            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-blue-600 text-white font-semibold disabled:opacity-60">
+            className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[#0a6cdf] hover:bg-[#0857b5] text-white font-semibold disabled:opacity-60">
             {pdf ? <Share size={18} /> : pdfError ? <AlertCircle size={18} /> : <Loader2 size={18} className="animate-spin" />}
             {pdf ? (puedeCompartir ? 'Compartir PDF' : 'Descargar PDF') : pdfError ?? 'Preparando PDF…'}
           </button>
         )}
-        <button onClick={imprimir} className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-forest-700 text-white font-semibold">
+        <button onClick={imprimir} className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[#f2f2f7] hover:bg-[#e9e9ee] text-[#0a6cdf] font-semibold">
           <Printer size={18} /> Imprimir / Guardar PDF
         </button>
-        <button onClick={abrir} className="inline-flex items-center gap-2 px-4 py-3 rounded-xl border-2 border-gray-200 bg-white text-gray-700 font-semibold">
+        <button onClick={abrir} className="inline-flex items-center gap-2 px-4 py-3 rounded-xl bg-[#f2f2f7] hover:bg-[#e9e9ee] text-[#0a6cdf] font-semibold">
           <ExternalLink size={18} /> Abrir en otra pestaña
         </button>
       </div>
@@ -109,7 +109,7 @@ export default function DocumentoDespacho({ cargar, cargarPdf, nombre }: {
         title={nombre}
         srcDoc={html}
         sandbox="allow-same-origin allow-modals"
-        className="w-full flex-1 min-h-[70vh] bg-white rounded-xl border border-gray-200"
+        className="w-full flex-1 min-h-[70vh] bg-white rounded-xl border border-[#e5e5ea]"
       />
     </div>
   )

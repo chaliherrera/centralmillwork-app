@@ -193,7 +193,7 @@ export async function getDespacho(id: number, ttlSeg = 3600) {
          FROM shipping_paquetes s JOIN shipping_items i ON i.id = s.item_id
          LEFT JOIN personal_taller pt ON pt.id = s.personal_id
          LEFT JOIN personal_taller pc ON pc.id = s.cargado_personal
-        WHERE i.despacho_id = $1 ORDER BY s.id`,
+        WHERE i.despacho_id = $1 ORDER BY s.item_id, s.orden NULLS LAST, s.id`,
       [id],
     ),
     pool.query(
@@ -435,17 +435,23 @@ export async function agregarPaquete(client: PoolClient, itemId: number, p: { de
   const descripcion = p.descripcion.trim()
   if (!descripcion) throw createError('Falta la descripción del paquete', 400)
   const { rows: [r] } = await client.query(
-    `INSERT INTO shipping_paquetes (item_id, descripcion, cantidad, notas, personal_id)
-     VALUES ($1, $2, $3, $4, $5) RETURNING id`,
+    `INSERT INTO shipping_paquetes (item_id, descripcion, cantidad, notas, personal_id, orden)
+     VALUES ($1, $2, $3, $4, $5, (SELECT COALESCE(MAX(orden), 0) + 1 FROM shipping_paquetes WHERE item_id = $1))
+     RETURNING id`,
     [itemId, descripcion, p.cantidad ?? 1, p.notas?.trim() || null, p.personalId],
   )
   return r.id as number
 }
 
-/** QC, descripción o cantidad de un paquete (solo con el ítem abierto). */
-export async function actualizarPaquete(client: PoolClient, paqueteId: number, cambios: { qc?: boolean; descripcion?: string; cantidad?: number }) {
+/**
+ * Cambios de un paquete. El TEXTO (descripción, cantidad, notas) se puede corregir aunque
+ * el ítem ya esté terminado (✓) y cargado: no cambia ni la cantidad de paquetes ni su
+ * numeración (decisión de Chali 2026-12-21). El QC sí pide el ítem abierto, porque es una
+ * condición para terminarlo. Con el despacho cerrado nada se toca (lockAbierto).
+ */
+export async function actualizarPaquete(client: PoolClient, paqueteId: number, cambios: { qc?: boolean; descripcion?: string; cantidad?: number; notas?: string | null }) {
   const { pq } = await lockPaquete(client, paqueteId)
-  if (pq.completado_at) throw createError('El ítem ya está terminado: reabrilo para cambiar el paquete', 409)
+  if (cambios.qc !== undefined && pq.completado_at) throw createError('El ítem ya está terminado: reabrilo para cambiar el QC', 409)
   const sets: string[] = []
   const vals: unknown[] = [paqueteId]
   if (cambios.qc !== undefined) { vals.push(cambios.qc); sets.push(`qc = $${vals.length}`) }
@@ -454,7 +460,93 @@ export async function actualizarPaquete(client: PoolClient, paqueteId: number, c
     vals.push(cambios.descripcion.trim()); sets.push(`descripcion = $${vals.length}`)
   }
   if (cambios.cantidad !== undefined) { vals.push(cambios.cantidad); sets.push(`cantidad = $${vals.length}`) }
-  if (sets.length) await client.query(`UPDATE shipping_paquetes SET ${sets.join(', ')} WHERE id = $1`, vals)
+  if (cambios.notas !== undefined) { vals.push(cambios.notas?.trim() || null); sets.push(`notas = $${vals.length}`) }
+  if (sets.length) {
+    await client.query(`UPDATE shipping_paquetes SET ${sets.join(', ')} WHERE id = $1`, vals)
+    await client.query(`UPDATE shipping_despachos SET updated_at = NOW() WHERE id = $1`, [pq.despacho_id])
+  }
+}
+
+/**
+ * Corrige número y/o nombre de un ítem (aunque esté terminado). El número sigue siendo
+ * único dentro del despacho. La ficha de las fotos lleva el número copiado, así que se
+ * actualiza también (el archivo en Storage conserva su ruta original).
+ */
+export async function editarItem(client: PoolClient, itemId: number, cambios: { numeroItem?: string; nombreItem?: string | null }) {
+  const despachoId = await despachoDeItem(client, itemId)
+  await lockAbierto(client, despachoId)
+  const sets: string[] = []
+  const vals: unknown[] = [itemId]
+  if (cambios.numeroItem !== undefined) {
+    const numero = normalizarItem(cambios.numeroItem)
+    if (!numero) throw createError('Falta el número de ítem', 400)
+    const { rows: [dup] } = await client.query(
+      `SELECT id FROM shipping_items WHERE despacho_id = $1 AND lower(numero_item) = lower($2) AND id <> $3`,
+      [despachoId, numero, itemId],
+    )
+    if (dup) throw createError(`Ya hay un ítem ${numero} en este despacho`, 409)
+    vals.push(numero); sets.push(`numero_item = $${vals.length}`)
+  }
+  if (cambios.nombreItem !== undefined) { vals.push(cambios.nombreItem?.trim() || null); sets.push(`nombre_item = $${vals.length}`) }
+  if (!sets.length) return
+  const { rows: [it] } = await client.query(`UPDATE shipping_items SET ${sets.join(', ')} WHERE id = $1 RETURNING numero_item`, vals)
+  await client.query(`UPDATE shipping_fotos SET numero_item = $2 WHERE item_id = $1`, [itemId, it.numero_item])
+  await client.query(`UPDATE shipping_despachos SET updated_at = NOW() WHERE id = $1`, [despachoId])
+}
+
+/** Deja el orden de los paquetes de un ítem como 1..N, respetando el orden actual. */
+async function compactarOrden(client: PoolClient, itemId: number) {
+  await client.query(
+    `UPDATE shipping_paquetes s SET orden = x.rn
+       FROM (SELECT id, ROW_NUMBER() OVER (ORDER BY orden NULLS LAST, id) AS rn
+               FROM shipping_paquetes WHERE item_id = $1) x
+      WHERE x.id = s.id AND s.orden IS DISTINCT FROM x.rn`,
+    [itemId],
+  )
+}
+
+/**
+ * Mueve un paquete (con sus fotos) a otro ítem del MISMO despacho. Cambia cuántos
+ * paquetes tiene cada ítem, así que los dos tienen que estar abiertos. Queda último
+ * en el ítem destino.
+ */
+export async function moverPaquete(client: PoolClient, paqueteId: number, itemDestinoId: number) {
+  const { pq } = await lockPaquete(client, paqueteId)
+  if (pq.item_id === itemDestinoId) return
+  if (pq.completado_at) throw createError(`El ítem ${pq.numero_item} ya está terminado: reabrilo para sacarle paquetes`, 409)
+  const { rows: [dest] } = await client.query(
+    `SELECT id, despacho_id, numero_item, completado_at FROM shipping_items WHERE id = $1`, [itemDestinoId],
+  )
+  if (!dest || dest.despacho_id !== pq.despacho_id) throw createError('El ítem destino no es de este despacho', 400)
+  if (dest.completado_at) throw createError(`El ítem ${dest.numero_item} ya está terminado: reabrilo para agregarle paquetes`, 409)
+  await client.query(
+    `UPDATE shipping_paquetes SET item_id = $2,
+            orden = (SELECT COALESCE(MAX(orden), 0) + 1 FROM shipping_paquetes WHERE item_id = $2)
+      WHERE id = $1`,
+    [paqueteId, itemDestinoId],
+  )
+  await client.query(
+    `UPDATE shipping_fotos SET item_id = $2, numero_item = $3 WHERE paquete_id = $1`,
+    [paqueteId, itemDestinoId, dest.numero_item],
+  )
+  await compactarOrden(client, pq.item_id)
+  await client.query(`UPDATE shipping_despachos SET updated_at = NOW() WHERE id = $1`, [pq.despacho_id])
+}
+
+/** Sube o baja un paquete un lugar dentro de su ítem (cambia el "n de N": ítem abierto). */
+export async function moverOrdenPaquete(client: PoolClient, paqueteId: number, direccion: 'arriba' | 'abajo') {
+  const { pq } = await lockPaquete(client, paqueteId)
+  if (pq.completado_at) throw createError('El ítem ya está terminado: reabrilo para cambiar el orden', 409)
+  await compactarOrden(client, pq.item_id)
+  const { rows: [yo] } = await client.query(`SELECT orden FROM shipping_paquetes WHERE id = $1`, [paqueteId])
+  const destino = direccion === 'arriba' ? yo.orden - 1 : yo.orden + 1
+  const { rows: [otro] } = await client.query(
+    `SELECT id FROM shipping_paquetes WHERE item_id = $1 AND orden = $2`, [pq.item_id, destino],
+  )
+  if (!otro) return   // ya está primero / último
+  await client.query(`UPDATE shipping_paquetes SET orden = $2 WHERE id = $1`, [otro.id, yo.orden])
+  await client.query(`UPDATE shipping_paquetes SET orden = $2 WHERE id = $1`, [paqueteId, destino])
+  await client.query(`UPDATE shipping_despachos SET updated_at = NOW() WHERE id = $1`, [pq.despacho_id])
 }
 
 /** Paso CARGA: tildar / destildar un paquete al subirlo al camión. */
