@@ -262,10 +262,7 @@ function ajustarEtiqueta(et: HTMLElement) {
  * Prepara una o varias etiquetas (una por hoja) y abre el menú de impresión del iPad.
  * Llamar DENTRO del toque. Devuelve la huella de cada una para registrarla.
  */
-export function imprimirEtiquetas(
-  lista: DatosEtiqueta[],
-  antesDeImprimir?: (r: { paquete_id: number; datos: HuellaEtiqueta }[]) => void,
-): { paquete_id: number; datos: HuellaEtiqueta }[] {
+export function imprimirEtiquetas(lista: DatosEtiqueta[]): { paquete_id: number; datos: HuellaEtiqueta }[] {
   document.getElementById(ID)?.remove()
   if (!document.getElementById(`${ID}-css`)) {
     const st = document.createElement('style')
@@ -284,10 +281,6 @@ export function imprimirEtiquetas(
   const limpiar = () => { div.remove(); window.removeEventListener('afterprint', limpiar) }
   window.addEventListener('afterprint', limpiar)
   const registro = lista.map((e) => ({ paquete_id: e.paqueteId, datos: huella(e) }))
-  // Lo que tenga que verse al cerrar el menú de impresión (el "¿Salió?") se dibuja
-  // ANTES: en el iPad, lo que se programa mientras el menú está abierto queda
-  // trabado hasta el próximo toque.
-  antesDeImprimir?.(registro)
   window.print()
   return registro
 }
