@@ -137,18 +137,23 @@ const CSS = `
 #${ID} .nom { font-size: 11pt; font-weight: 600; margin-top: 2pt; line-height: 1.15; }
 #${ID} .cli { font-size: 9pt; margin-top: 1pt; }
 #${ID} .dir { font-size: 9pt; margin-top: 5pt; line-height: 1.2; }
-#${ID} .item { margin-top: 8pt; border-top: 3px solid #000; padding-top: 5pt; display: flex; align-items: baseline; gap: 8pt; }
-#${ID} .item .n { font-size: 46pt; font-weight: 800; line-height: .95; }
-#${ID} .item .nn { font-size: 11pt; font-weight: 600; line-height: 1.15; }
+#${ID} .item { margin-top: 8pt; border-top: 3px solid #000; padding-top: 5pt; display: flex; align-items: stretch; gap: 8pt; }
+#${ID} .item .nbox { flex: none; display: flex; flex-direction: column; align-items: stretch; }
+#${ID} .item .lbl { display: block; white-space: nowrap; font-weight: 800; line-height: 1; letter-spacing: 0; }
+#${ID} .item .lbl span { display: inline-block; }
+#${ID} .item .n { font-size: 46pt; font-weight: 800; line-height: .95; white-space: nowrap; text-align: center; }
+#${ID} .item .nn { flex: 1; min-width: 0; font-weight: 700; line-height: 1.1; overflow: hidden; display: flex; align-items: center; overflow-wrap: anywhere; }
 #${ID} .paq { margin-top: 6pt; border: 3px solid #000; border-radius: 6pt; text-align: center; padding: 4pt 0 6pt; }
 #${ID} .paq .v { font-size: 40pt; font-weight: 800; line-height: 1; }
-#${ID} .cont { margin-top: 7pt; flex: 1; min-height: 0; overflow: hidden; }
-#${ID} .cont .t { font-size: 13pt; font-weight: 600; line-height: 1.2; margin-top: 2pt; }
-#${ID} .pie { display: flex; justify-content: space-between; align-items: flex-end; border-top: 2px solid #000; padding-top: 4pt; gap: 8pt; }
-#${ID} .pie .dat { font-size: 10pt; font-weight: 700; line-height: 1.35; }
-#${ID} .pie .pc { font-family: ui-monospace, Menlo, monospace; font-size: 13pt; font-weight: 800; letter-spacing: .02em; }
-#${ID} .qr { width: 1.05in; text-align: center; }
-#${ID} .qr svg { width: 1.05in; height: 1.05in; display: block; }
+#${ID} .cont { margin-top: 5pt; flex: 1; min-height: 0; display: flex; flex-direction: column; }
+#${ID} .cont .t { flex: 1; min-height: 0; overflow: hidden; font-weight: 700; line-height: 1.1; margin-top: 2pt; overflow-wrap: anywhere; }
+#${ID} .pie { display: flex; align-items: stretch; border-top: 2px solid #000; padding-top: 4pt; gap: 8pt; height: 1.2in; box-sizing: content-box; }
+#${ID} .pie .dat { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; font-weight: 800; }
+#${ID} .pie .dat > div { white-space: nowrap; line-height: 1; overflow: hidden; }
+#${ID} .pie .pc { font-family: ui-monospace, Menlo, monospace; height: 40%; }
+#${ID} .pie .q, #${ID} .pie .f { height: 26%; }
+#${ID} .qr { flex: none; width: 1.2in; height: 1.2in; }
+#${ID} .qr svg { width: 1.2in; height: 1.2in; display: block; }
 `
 
 function html(e: DatosEtiqueta): string {
@@ -164,20 +169,71 @@ function html(e: DatosEtiqueta): string {
     ${e.direccion ? `<div class="dir"><span class="k">Ship to </span>${esc(e.direccion)}</div>` : ''}
   </div>
   <div class="item">
-    <div><div class="k">Item</div><div class="n">${esc(itemLabel(e.numeroItem))}</div></div>
-    ${e.nombreItem ? `<div class="nn">${esc(e.nombreItem)}</div>` : ''}
+    <div class="nbox"><div class="lbl"><span>ITEM</span></div><div class="n">${esc(itemLabel(e.numeroItem))}</div></div>
+    ${e.nombreItem ? `<div class="nn"><span>${esc(e.nombreItem)}</span></div>` : ''}
   </div>
   <div class="paq"><div class="k">Package</div><div class="v">${e.paquete} OF ${e.totalPaquetes}</div></div>
   <div class="cont"><div class="k">Contents</div><div class="t">${esc(e.descripcion)}</div></div>
   <div class="pie">
     <div class="dat">
-      <div class="pc">${codigoPaquete(e.paqueteId)}</div>
-      <div>QTY: ${e.cantidad}</div>
-      <div>${esc(fecha)}</div>
+      <div class="pc"><span>${codigoPaquete(e.paqueteId)}</span></div>
+      <div class="q"><span>QTY: ${e.cantidad}</span></div>
+      <div class="f"><span>${esc(fecha)}</span></div>
     </div>
     <div class="qr">${qrSvg(urlFicha(e.paqueteId))}</div>
   </div>
 </div>`
+}
+
+// ─── Ajuste del texto al espacio (Chali 2026-12-21) ─────────────────────────
+// Para que en las fotos del camión se lea todo: cada dato crece hasta llenar su
+// recuadro. Se mide con el navegador antes de imprimir (el bloque se muestra fuera
+// de pantalla un instante).
+
+/** Mayor tamaño (pt) con el que `el` entra en su caja sin desbordar. */
+function ajustar(el: HTMLElement, min: number, max: number) {
+  let lo = min, hi = max
+  for (let i = 0; i < 14; i++) {
+    const mid = (lo + hi) / 2
+    el.style.fontSize = `${mid}pt`
+    if (el.scrollWidth <= el.clientWidth + 0.5 && el.scrollHeight <= el.clientHeight + 0.5) lo = mid
+    else hi = mid
+  }
+  el.style.fontSize = `${lo}pt`
+}
+
+/** Texto de una línea que llena el ancho de su caja (y no pasa su alto). */
+function llenarLinea(caja: HTMLElement, max: number) {
+  const span = caja.firstElementChild as HTMLElement | null
+  if (!span) return
+  caja.style.fontSize = '20pt'
+  const w = span.getBoundingClientRect().width
+  if (!w) return
+  const porAncho = 20 * caja.clientWidth / w
+  const porAlto = caja.clientHeight ? caja.clientHeight / 1.0 * 0.75 : max // px → pt aprox (1px = .75pt)
+  caja.style.fontSize = `${Math.min(porAncho, porAlto, max)}pt`
+}
+
+function ajustarEtiqueta(et: HTMLElement) {
+  // "ITEM" exactamente del ancho del número (misma proporción, también con 1 dígito).
+  const nbox = et.querySelector<HTMLElement>('.nbox')
+  const lbl = et.querySelector<HTMLElement>('.lbl')
+  const span = lbl?.firstElementChild as HTMLElement | null
+  if (nbox && lbl && span) {
+    lbl.style.fontSize = '1pt'                      // que no ensanche la caja al medir
+    const ancho = nbox.getBoundingClientRect().width // = ancho del número
+    lbl.style.fontSize = '20pt'
+    const w = span.getBoundingClientRect().width
+    if (w) lbl.style.fontSize = `${20 * ancho / w}pt`
+  }
+  // Nombre del ítem: todo el espacio a la derecha del número.
+  const nn = et.querySelector<HTMLElement>('.nn')
+  if (nn) ajustar(nn, 8, 60)
+  // Contenido: la mayor parte del espacio debajo de PACKAGE.
+  const t = et.querySelector<HTMLElement>('.cont .t')
+  if (t) ajustar(t, 10, 120)
+  // Código, cantidad y fecha: el espacio a la izquierda del QR.
+  et.querySelectorAll<HTMLElement>('.pie .dat > div').forEach((c) => llenarLinea(c, 72))
 }
 
 /**
@@ -196,6 +252,10 @@ export function imprimirEtiquetas(lista: DatosEtiqueta[]): { paquete_id: number;
   div.id = ID
   div.innerHTML = lista.map(html).join('')
   document.body.appendChild(div)
+  // Medir y ajustar con el bloque visible fuera de pantalla; después vuelve a la regla de impresión.
+  div.style.cssText = 'display:block;position:fixed;left:-10000px;top:0;'
+  div.querySelectorAll<HTMLElement>('.et').forEach(ajustarEtiqueta)
+  div.style.cssText = ''
   const limpiar = () => { div.remove(); window.removeEventListener('afterprint', limpiar) }
   window.addEventListener('afterprint', limpiar)
   window.print()
