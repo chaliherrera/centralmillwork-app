@@ -16,6 +16,7 @@ import {
 } from '../controllers/avancesFotosController'
 import pool from '../db/pool'
 import { shippingKioskRouter } from '../modules/shipping/routes'
+import { materialesRecibidosKioskRouter } from '../modules/materialesRecibidos/routes'
 import { createError } from '../middleware/errorHandler'
 
 const router = Router()
@@ -31,6 +32,9 @@ router.get('/me',                         kioskMe)
 
 // Control de carga (shipping): despacho por ítem/pieza con fotos (llave SHIPPING_CONTROL)
 router.use('/shipping', shippingKioskRouter)
+
+// Materiales recibidos: consulta de solo lectura para la estación final
+router.use('/materiales-recibidos', materialesRecibidosKioskRouter)
 router.get('/proyectos-disponibles',      proyectosDisponibles)
 
 // Clock-in / clock-out
