@@ -96,7 +96,7 @@ export async function listarMateriales(proyectoId: number, baseLocal: string) {
     [...FILTRO, proyectoId],
   )
 
-  const fotos = await fotosPorOC([...new Set(rows.map((r) => r.oc_id))], baseLocal)
+  const fotos = await portadasPorOC([...new Set(rows.map((r) => r.oc_id))], baseLocal)
 
   const materiales = rows.map((r) => {
     // Sin renglones de recepción pero con la OC cerrada como recibida: llegó, sin detalle.
@@ -129,30 +129,56 @@ export async function listarMateriales(proyectoId: number, baseLocal: string) {
   return { materiales, fotos }
 }
 
-/** Fotos de la recepción por OC (la foto se guarda por orden de compra, no por material). */
-async function fotosPorOC(ocIds: number[], baseLocal: string): Promise<Record<number, string[]>> {
-  if (!ocIds.length) return {}
-  const { rows } = await pool.query<{ orden_compra_id: number; filename: string }>(
-    `SELECT orden_compra_id, filename FROM oc_imagenes
-      WHERE orden_compra_id = ANY($1::int[]) AND tipo LIKE 'material_recibido%'
-        AND filename !~* '\\.pdf$'
-      ORDER BY created_at DESC, id DESC`,
+// ─── Fotos ───────────────────────────────────────────────────────────────────
+// Se guardan por orden de compra, no por material. Las originales pesan ~3 MB: al
+// kiosko le mandamos versiones achicadas por Supabase (miniatura ~20 KB) y, como
+// respaldo por si el achicado no responde (cupo del plan), también la original.
+const MINI = { width: 320, height: 320, resize: 'cover', quality: 65 } as const
+const GRANDE = { width: 1600, height: 1600, resize: 'contain', quality: 75 } as const
+
+const ES_FOTO = `tipo LIKE 'material_recibido%' AND filename !~* '\\.pdf$'`
+
+async function urlFoto(filename: string, tamano: typeof MINI | typeof GRANDE | null, baseLocal: string): Promise<string | null> {
+  if (!supabase) return `${baseLocal}/uploads/${filename}`
+  const { data, error } = await supabase.storage.from(SUPABASE_BUCKET)
+    .createSignedUrl(filename, URL_FIRMADA_SEG, tamano ? { transform: tamano } : undefined)
+  // Sin foto la lista igual sirve: se avisa en el log y se sigue.
+  if (error) logger.warn('materiales recibidos: no se pudo firmar la foto', { filename, err: error.message })
+  return data?.signedUrl ?? null
+}
+
+/** Para la lista: miniatura de la foto más nueva de cada OC y cuántas hay. */
+async function portadasPorOC(ocIds: number[], baseLocal: string) {
+  const fotos: Record<number, { mini: string | null; original: string | null; cantidad: number }> = {}
+  if (!ocIds.length) return fotos
+  const { rows } = await pool.query<{ oc_id: number; filename: string; cantidad: number }>(
+    `SELECT DISTINCT ON (orden_compra_id) orden_compra_id AS oc_id, filename,
+            COUNT(*) OVER (PARTITION BY orden_compra_id)::int AS cantidad
+       FROM oc_imagenes WHERE orden_compra_id = ANY($1::int[]) AND ${ES_FOTO}
+      ORDER BY orden_compra_id, created_at DESC, id DESC`,
     [ocIds],
   )
-  const urls = new Map<string, string>()
-  if (supabase && rows.length) {
-    const { data, error } = await supabase.storage.from(SUPABASE_BUCKET)
-      .createSignedUrls(rows.map((r) => r.filename), URL_FIRMADA_SEG)
-    // Sin fotos la lista igual sirve: se avisa en el log y se sigue.
-    if (error) logger.warn('materiales recibidos: no se pudieron firmar las fotos', { err: error.message })
-    for (const d of data ?? []) if (d.path && d.signedUrl && !d.error) urls.set(d.path, d.signedUrl)
-  } else {
-    for (const r of rows) urls.set(r.filename, `${baseLocal}/uploads/${r.filename}`)
-  }
-  const porOC: Record<number, string[]> = {}
-  for (const r of rows) {
-    const url = urls.get(r.filename)
-    if (url) (porOC[r.orden_compra_id] ??= []).push(url)
-  }
-  return porOC
+  await Promise.all(rows.map(async (r) => {
+    const [mini, original] = await Promise.all([urlFoto(r.filename, MINI, baseLocal), urlFoto(r.filename, null, baseLocal)])
+    fotos[r.oc_id] = { mini, original, cantidad: r.cantidad }
+  }))
+  return fotos
+}
+
+/** Todas las fotos de una OC, solo si tiene algún material que esta consulta muestra. */
+export async function fotosDeOC(ocId: number, baseLocal: string) {
+  const { rows } = await pool.query<{ filename: string }>(
+    `${VISIBLES}
+     SELECT filename FROM oc_imagenes
+      WHERE orden_compra_id = $3 AND ${ES_FOTO}
+        AND EXISTS (SELECT 1 FROM filtrados WHERE oc_id = $3)
+      ORDER BY created_at DESC, id DESC`,
+    [...FILTRO, ocId],
+  )
+  const fotos = await Promise.all(rows.map(async (r) => {
+    const [mini, grande, original] = await Promise.all(
+      [MINI, GRANDE, null].map((t) => urlFoto(r.filename, t, baseLocal)))
+    return { mini, grande, original }
+  }))
+  return fotos.filter((f) => f.grande || f.original)
 }

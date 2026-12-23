@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom'
 import { useQuery } from '@tanstack/react-query'
 import { ArrowLeft, ChevronDown, ImageOff, Loader2, Package, Search } from 'lucide-react'
 import clsx from 'clsx'
-import { kioskMateriales, type MaterialRecibido, type ProyectoMateriales } from '@/services/kioskMateriales'
+import { kioskMateriales, type MaterialRecibido, type Portada, type ProyectoMateriales } from '@/services/kioskMateriales'
 
 // /kiosk/materiales — consulta de solo lectura para la estación final:
 // proyecto (lista desplegable) → CM code o descripción → foto de la caja.
@@ -53,7 +53,7 @@ export default function KioskMateriales() {
   useEffect(() => { window.scrollTo(0, abierto ? 0 : scroll.current) }, [abierto])
 
   if (abierto) {
-    return <VistaFoto m={abierto} fotos={fotos[abierto.oc_id] ?? []} volver={() => setAbierto(null)} />
+    return <VistaFoto m={abierto} volver={() => setAbierto(null)} />
   }
 
   const recientes = proyectos.data?.filter((p) => p.reciente) ?? []
@@ -113,7 +113,7 @@ export default function KioskMateriales() {
                 {visibles.length === 0 && <Aviso texto="No hay materiales con esa búsqueda." />}
                 <div className="space-y-3">
                   {visibles.map((m) => (
-                    <Tarjeta key={m.id} m={m} fotos={fotos[m.oc_id] ?? []}
+                    <Tarjeta key={m.id} m={m} portada={fotos[m.oc_id]}
                       abrir={() => { scroll.current = window.scrollY; setAbierto(m) }} />
                   ))}
                 </div>
@@ -150,12 +150,14 @@ function Aviso({ texto, reintentar }: { texto: string; reintentar?: () => void }
   )
 }
 
-/** Foto que, si no carga (link vencido, archivo borrado), lo dice en vez de quedar rota. */
-function Foto({ src, alt, clase }: { src: string; alt: string; clase: string }) {
-  const [fallo, setFallo] = useState(false)
-  useEffect(() => setFallo(false), [src])
-  if (fallo) return <div className="w-full h-full min-h-[70px] flex flex-col items-center justify-center text-xs text-[#6e6e73] gap-1"><ImageOff size={20} />No cargó</div>
-  return <img src={src} alt={alt} loading="lazy" decoding="async" onError={() => setFallo(true)} className={clase} />
+/** Prueba la versión achicada; si no carga, la original; y si tampoco, lo dice en vez de quedar rota. */
+function Foto({ src, respaldo, alt, clase }: { src: string | null; respaldo: string | null; alt: string; clase: string }) {
+  const opciones = [...new Set([src, respaldo])].filter((u): u is string => !!u)
+  const [intento, setIntento] = useState(0)
+  useEffect(() => setIntento(0), [src, respaldo])
+  const url = opciones[intento]
+  if (!url) return <div className="w-full h-full min-h-[70px] flex flex-col items-center justify-center text-xs text-[#8e8e93] gap-1"><ImageOff size={20} />No cargó</div>
+  return <img key={url} src={url} alt={alt} loading="lazy" decoding="async" onError={() => setIntento((n) => n + 1)} className={clase} />
 }
 
 function Datos({ m }: { m: MaterialRecibido }) {
@@ -180,11 +182,10 @@ function Datos({ m }: { m: MaterialRecibido }) {
   )
 }
 
-function Tarjeta({ m, fotos, abrir }: { m: MaterialRecibido; fotos: string[]; abrir: () => void }) {
+function Tarjeta({ m, portada, abrir }: { m: MaterialRecibido; portada?: Portada; abrir: () => void }) {
   // Las fotos son de la orden: si este material no llegó, mostrarlas confundiría.
-  const conFoto = m.estado !== 'PENDIENTE' && fotos.length > 0
   const clase = 'w-full text-left bg-white rounded-2xl border border-black/[0.06] shadow-[0_1px_3px_rgba(0,0,0,0.05)] p-3.5 flex items-center gap-4'
-  if (!conFoto) {
+  if (m.estado === 'PENDIENTE' || !portada) {
     return (
       <div className={clase}>
         <div className="w-32 h-32 shrink-0 rounded-xl border-2 border-dashed border-black/15 flex items-center justify-center text-sm text-[#6e6e73]">
@@ -197,9 +198,9 @@ function Tarjeta({ m, fotos, abrir }: { m: MaterialRecibido; fotos: string[]; ab
   return (
     <button onClick={abrir} className={clsx(clase, 'active:scale-[0.99] transition')}>
       <div className="relative w-32 h-32 shrink-0 rounded-xl overflow-hidden bg-[#e5e5ea]">
-        <Foto src={fotos[0]} alt={`Foto de la orden ${m.oc_numero}`} clase="w-full h-full object-cover" />
+        <Foto src={portada.mini} respaldo={portada.original} alt={`Foto de la orden ${m.oc_numero}`} clase="w-full h-full object-cover" />
         <span className="absolute right-1.5 bottom-1.5 bg-black/70 text-white text-xs font-semibold rounded-full px-2 py-0.5">
-          {fotos.length} {fotos.length === 1 ? 'foto' : 'fotos'}
+          {portada.cantidad} {portada.cantidad === 1 ? 'foto' : 'fotos'}
         </span>
       </div>
       <Datos m={m} />
@@ -207,16 +208,26 @@ function Tarjeta({ m, fotos, abrir }: { m: MaterialRecibido; fotos: string[]; ab
   )
 }
 
-function VistaFoto({ m, fotos, volver }: { m: MaterialRecibido; fotos: string[]; volver: () => void }) {
+function VistaFoto({ m, volver }: { m: MaterialRecibido; volver: () => void }) {
   const [n, setN] = useState(0)
+  const consulta = useQuery({
+    queryKey: ['kiosk', 'materiales', 'fotos', m.oc_id],
+    queryFn: () => kioskMateriales.fotos(m.oc_id),
+    staleTime: 30 * 60_000,
+    gcTime: 30 * 60_000,
+  })
+  const fotos = consulta.data ?? []
   const i = Math.min(n, Math.max(0, fotos.length - 1))
   return (
     <div className="apple-ui min-h-[100dvh] bg-[#f2f2f7] text-[#1d1d1f]">
       <Encabezado titulo={m.cm_code ?? m.descripcion} volver={volver} derecha={fotos.length ? `Foto ${i + 1} de ${fotos.length}` : ''} />
       <main className="max-w-3xl mx-auto px-4 py-5 space-y-3">
+        {consulta.isLoading && <div className="flex justify-center py-24"><Loader2 className="animate-spin text-[#0a6cdf]" /></div>}
+        {consulta.isError && <Aviso texto="No se pudieron cargar las fotos." reintentar={() => consulta.refetch()} />}
+        {consulta.data?.length === 0 && <Aviso texto="No se encontraron las fotos de esta orden." />}
         {fotos[i] && (
           <div className="rounded-2xl overflow-hidden bg-[#1d1d1f] flex items-center justify-center min-h-[40vh]">
-            <Foto src={fotos[i]} alt={`Foto ${i + 1} de la orden ${m.oc_numero}`} clase="w-full max-h-[62vh] object-contain" />
+            <Foto src={fotos[i].grande} respaldo={fotos[i].original} alt={`Foto ${i + 1} de la orden ${m.oc_numero}`} clase="w-full max-h-[62vh] object-contain" />
           </div>
         )}
         {fotos.length > 1 && (
@@ -224,7 +235,7 @@ function VistaFoto({ m, fotos, volver }: { m: MaterialRecibido; fotos: string[];
             {fotos.map((f, k) => (
               <button key={k} onClick={() => setN(k)} aria-label={`Foto ${k + 1}`} aria-pressed={k === i}
                 className={clsx('w-24 h-20 shrink-0 rounded-xl overflow-hidden bg-[#e5e5ea] ring-offset-2', k === i && 'ring-[3px] ring-[#0a6cdf]')}>
-                <Foto src={f} alt="" clase="w-full h-full object-cover" />
+                <Foto src={f.mini} respaldo={f.original} alt="" clase="w-full h-full object-cover" />
               </button>
             ))}
           </div>

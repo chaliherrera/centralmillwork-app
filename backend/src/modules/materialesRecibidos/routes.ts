@@ -5,7 +5,7 @@
 // ─────────────────────────────────────────────────────────────────────────────
 import { Router, Request, Response, NextFunction } from 'express'
 import { createError } from '../../middleware/errorHandler'
-import { puedeVerMateriales, listarProyectos, listarMateriales } from './consultas'
+import { puedeVerMateriales, listarProyectos, listarMateriales, fotosDeOC } from './consultas'
 
 async function soloFinal(req: Request, _res: Response, next: NextFunction) {
   try {
@@ -14,6 +14,14 @@ async function soloFinal(req: Request, _res: Response, next: NextFunction) {
     next()
   } catch (e) { next(e) }
 }
+
+function idParam(req: Request): number {
+  const id = String(req.params.id)
+  if (!/^[1-9]\d{0,8}$/.test(id)) throw createError('id inválido', 400)
+  return Number(id)
+}
+/** Solo para desarrollo local, sin Supabase: las fotos salen de /uploads. */
+const baseLocal = (req: Request) => process.env.BACKEND_PUBLIC_URL || `${req.protocol}://${req.get('host')}`
 
 export const materialesRecibidosKioskRouter = Router()
 
@@ -32,9 +40,9 @@ materialesRecibidosKioskRouter.get('/proyectos', async (_req, res, next) => {
 })
 
 materialesRecibidosKioskRouter.get('/proyectos/:id', async (req, res, next) => {
-  try {
-    if (!/^[1-9]\d{0,8}$/.test(req.params.id)) throw createError('Proyecto inválido', 400)
-    const baseLocal = process.env.BACKEND_PUBLIC_URL || `${req.protocol}://${req.get('host')}`
-    res.json(await listarMateriales(Number(req.params.id), baseLocal))
-  } catch (e) { next(e) }
+  try { res.json(await listarMateriales(idParam(req), baseLocal(req))) } catch (e) { next(e) }
+})
+
+materialesRecibidosKioskRouter.get('/ordenes/:id/fotos', async (req, res, next) => {
+  try { res.json(await fotosDeOC(idParam(req), baseLocal(req))) } catch (e) { next(e) }
 })

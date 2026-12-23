@@ -18,10 +18,13 @@ export interface MaterialRecibido {
   fecha: string | null
 }
 
+export interface Portada { mini: string | null; original: string | null; cantidad: number }
+export interface FotoOrden { mini: string | null; grande: string | null; original: string | null }
+
 export interface MaterialesProyecto {
   materiales: MaterialRecibido[]
-  /** Fotos por id de orden de compra: son de toda la orden, no de un material. */
-  fotos: Record<string, string[]>
+  /** Por id de orden de compra: las fotos son de toda la orden, no de un material. */
+  fotos: Record<string, Portada>
 }
 
 const BASE = '/materiales-recibidos'
@@ -31,4 +34,5 @@ export const kioskMateriales = {
   proyectos: () => kioskApi.get<ProyectoMateriales[]>(`${BASE}/proyectos`).then((r) => r.data),
   materiales: (proyectoId: number) =>
     kioskApi.get<MaterialesProyecto>(`${BASE}/proyectos/${proyectoId}`).then((r) => r.data),
+  fotos: (ocId: number) => kioskApi.get<FotoOrden[]>(`${BASE}/ordenes/${ocId}/fotos`).then((r) => r.data),
 }
