@@ -6,6 +6,7 @@ import KioskHome  from './KioskHome'
 import KioskShipping from './KioskShipping'
 import KioskDespacho from './KioskDespacho'
 import KioskShippingDocumento from './KioskShippingDocumento'
+import KioskMateriales from './KioskMateriales'
 
 function KioskRoutes() {
   const { personal, isLoading } = useKioskAuth()
@@ -26,6 +27,8 @@ function KioskRoutes() {
       <Route path="shipping" element={personal ? <KioskShipping /> : <Navigate to="/kiosk" replace />} />
       <Route path="shipping/:id" element={personal ? <KioskDespacho /> : <Navigate to="/kiosk" replace />} />
       <Route path="shipping/:id/documento" element={personal ? <KioskShippingDocumento /> : <Navigate to="/kiosk" replace />} />
+      {/* Materiales recibidos (estación final) — solo consulta; el backend valida el acceso */}
+      <Route path="materiales" element={personal ? <KioskMateriales /> : <Navigate to="/kiosk" replace />} />
       <Route path="*"    element={<Navigate to="/kiosk" replace />} />
     </Routes>
   )
