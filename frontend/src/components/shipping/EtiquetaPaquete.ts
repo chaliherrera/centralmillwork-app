@@ -117,6 +117,13 @@ function qrSvg(texto: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`
 }
 
+/** El ÍTEM es lo que más se tiene que ver de la etiqueta (Chali 2026-12-24). */
+const N_PT = 92
+const NOMBRE_MAX_PT = 40
+const LARGO_MAX_PT = 72
+/** El contenido nunca más grande que el nombre del ítem. */
+const CONTENIDO_MAX_PT = 30
+
 const CSS = `
 #${ID} { display: none; }
 @media print {
@@ -127,33 +134,37 @@ const CSS = `
   #${ID} .et { break-after: page; page-break-after: always; }
   #${ID} .et:last-child { break-after: auto; page-break-after: auto; }
 }
-#${ID} .et { box-sizing: border-box; width: 4in; height: 6in; padding: 0.16in 0.18in; overflow: hidden;
+#${ID} .et { box-sizing: border-box; width: 4in; height: 6in; padding: 0.125in; overflow: hidden;
   font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; color: #000; display: flex; flex-direction: column; }
 #${ID} .top { display: flex; justify-content: space-between; align-items: baseline; font-size: 9pt; font-weight: 700;
   letter-spacing: .06em; border-bottom: 2px solid #000; padding-bottom: 3pt; }
 #${ID} .k { font-size: 7.5pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-#${ID} .proy { margin-top: 6pt; }
-#${ID} .cod { font-size: 30pt; font-weight: 800; line-height: 1; }
-#${ID} .nom { font-size: 11pt; font-weight: 600; margin-top: 2pt; line-height: 1.15; }
-#${ID} .cli { font-size: 9pt; margin-top: 1pt; }
-#${ID} .dir { font-size: 9pt; margin-top: 5pt; line-height: 1.2; }
-#${ID} .item { margin-top: 8pt; border-top: 3px solid #000; padding-top: 5pt; display: flex; align-items: stretch; gap: 8pt; }
+#${ID} .proy { margin-top: 4pt; }
+#${ID} .cod { font-size: 21pt; font-weight: 800; line-height: 1; }
+#${ID} .nom { font-size: 10pt; font-weight: 600; margin-top: 1pt; line-height: 1.15; }
+#${ID} .cli { font-size: 8.5pt; margin-top: 0; }
+#${ID} .dir { font-size: 9pt; margin-top: 3pt; line-height: 1.2; }
+#${ID} .item { margin-top: 5pt; border-top: 3px solid #000; padding-top: 6pt; display: flex; align-items: stretch; gap: 10pt; }
 #${ID} .item .nbox { flex: none; display: flex; flex-direction: column; align-items: stretch; }
 #${ID} .item .lbl { display: block; white-space: nowrap; font-weight: 800; line-height: 1; letter-spacing: 0; }
 #${ID} .item .lbl span { display: inline-block; }
-#${ID} .item .n { font-size: 46pt; font-weight: 800; line-height: .95; white-space: nowrap; text-align: center; }
+#${ID} .item .n { font-size: ${N_PT}pt; font-weight: 800; line-height: .86; white-space: nowrap; text-align: center; }
 #${ID} .item .nn { flex: 1; min-width: 0; font-weight: 700; line-height: 1.1; overflow: hidden; display: flex; align-items: center; overflow-wrap: normal; word-break: normal; hyphens: none; }
-#${ID} .paq { margin-top: 6pt; border: 3px solid #000; border-radius: 6pt; text-align: center; padding: 4pt 0 6pt; }
-#${ID} .paq .v { font-size: 40pt; font-weight: 800; line-height: 1; }
+/* Ítem largo ("REC-101-A"): número a todo el ancho y el nombre abajo. */
+#${ID} .item.largo { flex-direction: column; gap: 3pt; }
+#${ID} .item.largo .n { text-align: left; }
+#${ID} .item.largo .nn { flex: none; }
+#${ID} .paq { margin-top: 4pt; border: 3px solid #000; border-radius: 6pt; text-align: center; padding: 2pt 0 3pt; }
+#${ID} .paq .v { font-size: 30pt; font-weight: 800; line-height: 1; }
 #${ID} .cont { margin-top: 5pt; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #${ID} .cont .t { flex: 1; min-height: 0; overflow: hidden; font-weight: 700; line-height: 1.1; margin-top: 2pt; overflow-wrap: normal; word-break: normal; hyphens: none; }
-#${ID} .pie { display: flex; align-items: stretch; border-top: 2px solid #000; padding-top: 4pt; gap: 8pt; height: 1.2in; box-sizing: content-box; }
+#${ID} .pie { display: flex; align-items: stretch; border-top: 2px solid #000; padding-top: 4pt; gap: 8pt; height: 1.1in; box-sizing: content-box; }
 #${ID} .pie .dat { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; font-weight: 800; }
 #${ID} .pie .dat > div { white-space: nowrap; line-height: 1; overflow: hidden; }
 #${ID} .pie .pc { font-family: ui-monospace, Menlo, monospace; height: 40%; }
 #${ID} .pie .q, #${ID} .pie .f { height: 26%; }
-#${ID} .qr { flex: none; width: 1.2in; height: 1.2in; }
-#${ID} .qr svg { width: 1.2in; height: 1.2in; display: block; }
+#${ID} .qr { flex: none; width: 1.1in; height: 1.1in; }
+#${ID} .qr svg { width: 1.1in; height: 1.1in; display: block; }
 `
 
 function html(e: DatosEtiqueta): string {
@@ -222,16 +233,20 @@ function ajustarEtiqueta(et: HTMLElement) {
   const n = et.querySelector<HTMLElement>('.item .n')
   if (nbox && lbl && span && n) {
     lbl.style.fontSize = '1pt'                      // que no ensanche la caja al medir
-    // Números largos o con letras ("REC-101-A"): el número se achica para no pasar
-    // del 45% del ancho, así no se come el resto de la etiqueta.
-    const maxAncho = et.clientWidth * 0.45
+    // Números largos o con letras ("REC-101-A"): si al lado no queda lugar para el
+    // nombre, el número va a todo el ancho y el nombre pasa abajo.
+    const item = et.querySelector<HTMLElement>('.item')!
     const anchoN = nbox.getBoundingClientRect().width
-    if (anchoN > maxAncho) n.style.fontSize = `${46 * maxAncho / anchoN}pt`
+    if (anchoN > item.clientWidth * 0.6) {
+      item.classList.add('largo')
+      nbox.style.alignSelf = 'flex-start'
+      if (anchoN > item.clientWidth) n.style.fontSize = `${Math.min(LARGO_MAX_PT, N_PT * 0.99 * item.clientWidth / anchoN)}pt`
+    }
     const ancho = nbox.getBoundingClientRect().width // = ancho del número
     lbl.style.fontSize = '20pt'
     const w = span.getBoundingClientRect().width
-    // ITEM = ancho exacto del número (tope 26 pt para números muy anchos).
-    if (w) lbl.style.fontSize = `${Math.min(20 * ancho / w, 26)}pt`
+    // ITEM = ancho exacto del número (tope 34 pt para números muy anchos).
+    if (w) lbl.style.fontSize = `${Math.min(20 * ancho / w, 34)}pt`
   }
   // Nombre del ítem: todo el espacio a la derecha del número.
   // El alto queda FIJO al del recuadro del número: si no, la caja crece con el texto,
@@ -240,13 +255,14 @@ function ajustarEtiqueta(et: HTMLElement) {
   // Las palabras no se parten: si una no entra a lo ancho, se achica la letra.
   const nn = et.querySelector<HTMLElement>('.nn')
   if (nn) {
-    const alto = nbox ? nbox.getBoundingClientRect().height : 0
+    const largo = !!nn.closest('.largo')
+    const alto = largo ? 32 * 96 / 72 : nbox ? nbox.getBoundingClientRect().height : 0
     if (alto) { nn.style.height = `${alto}px`; nn.style.maxHeight = `${alto}px` }
-    ajustar(nn, 8, 34)   // tope 34 pt (pedido de Chali 21-12): nunca más grande que esto
+    ajustar(nn, 8, NOMBRE_MAX_PT)
   }
   // Contenido: la mayor parte del espacio debajo de PACKAGE.
   const t = et.querySelector<HTMLElement>('.cont .t')
-  if (t) ajustar(t, 10, 120)
+  if (t) ajustar(t, 8, CONTENIDO_MAX_PT)
   // Código, cantidad y fecha: el espacio a la izquierda del QR.
   et.querySelectorAll<HTMLElement>('.pie .dat > div').forEach((c) => llenarLinea(c, 72))
   // Red de seguridad: si algo igual se pasa del alto de la etiqueta, achicar nombre
