@@ -90,14 +90,14 @@ const FirmaPad = forwardRef<FirmaPadHandle, { alto?: number; onCambio?: (vacia: 
           onPointerCancel={up}
           onPointerLeave={up}
           style={{ height: alto, touchAction: 'none', userSelect: 'none', WebkitUserSelect: 'none', WebkitTouchCallout: 'none' }}
-          className="w-full rounded-xl border-2 border-dashed border-gray-300 bg-white"
+          className="w-full rounded-xl border-2 border-dashed border-[#d1d1d6] bg-white"
         />
         {vacia && (
-          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-gray-300 text-lg">Firmá acá con el dedo</div>
+          <div className="pointer-events-none absolute inset-0 flex items-center justify-center text-[#c7c7cc] text-lg">Firmá acá con el dedo</div>
         )}
-        <div className="pointer-events-none absolute left-6 right-6 bottom-8 border-b border-gray-300" />
+        <div className="pointer-events-none absolute left-6 right-6 bottom-8 border-b border-[#d1d1d6]" />
         {!vacia && (
-          <button type="button" onClick={limpiar} className="absolute top-2 right-2 inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-gray-100 text-gray-600">
+          <button type="button" onClick={limpiar} className="absolute top-2 right-2 inline-flex items-center gap-1 text-xs px-2.5 py-1.5 rounded-lg bg-[#f2f2f7] text-[#6e6e73]">
             <Eraser size={14} /> Borrar
           </button>
         )}

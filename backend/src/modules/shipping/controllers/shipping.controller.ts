@@ -19,7 +19,7 @@ import { logger } from '../../../utils/logger'
 import {
   buscarProyectos, itemsSugeridos, listDespachos, getDespacho,
   crearDespacho, actualizarDatos, marcarCheck, agregarItem, eliminarItem, setItemCompleto,
-  agregarPaquete, actualizarPaquete, marcarCargado, eliminarPaquete,
+  agregarPaquete, actualizarPaquete, editarItem, moverPaquete, moverOrdenPaquete, marcarCargado, eliminarPaquete,
   agregarFotoPaquete, agregarFotoGeneral, eliminarFoto, guardarFirma, cerrarDespacho,
   contextoFotoPaquete, contextoDespacho, TIPOS_FOTO_GENERAL, DESTINOS, CLAVES_CHECKLIST, fechaTaller,
 } from '../domain/despachos'
@@ -175,7 +175,14 @@ const paqueteCambiosSchema = z.object({
   qc: z.boolean().optional(),
   descripcion: txt(500).optional(),
   cantidad: z.coerce.number().int().min(1).max(9999).optional(),
+  notas: optTxt(500),
 }).strict()
+const itemCambiosSchema = z.object({
+  numero_item: txt(40).min(1, 'Falta el número de ítem').optional(),
+  nombre_item: optTxt(200),
+}).strict()
+const moverSchema = z.object({ item_id: z.coerce.number().int().positive() }).strict()
+const ordenSchema = z.object({ direccion: z.enum(['arriba', 'abajo']) }).strict()
 
 function parse<T>(schema: z.ZodType<T>, body: unknown): T {
   const r = schema.safeParse(body)
@@ -280,6 +287,30 @@ export async function kioskActualizarPaquete(req: Request, res: Response, next: 
   try {
     const cambios = parse(paqueteCambiosSchema, req.body)
     await tx((c) => actualizarPaquete(c, intParam(req, 'paqueteId'), cambios))
+    res.json({ ok: true })
+  } catch (e) { next(e) }
+}
+
+export async function kioskEditarItem(req: Request, res: Response, next: NextFunction) {
+  try {
+    const b = parse(itemCambiosSchema, req.body)
+    await tx((c) => editarItem(c, intParam(req, 'itemId'), { numeroItem: b.numero_item, nombreItem: b.nombre_item }))
+    res.json({ ok: true })
+  } catch (e) { next(e) }
+}
+
+export async function kioskMoverPaquete(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { item_id } = parse(moverSchema, req.body)
+    await tx((c) => moverPaquete(c, intParam(req, 'paqueteId'), item_id))
+    res.json({ ok: true })
+  } catch (e) { next(e) }
+}
+
+export async function kioskOrdenPaquete(req: Request, res: Response, next: NextFunction) {
+  try {
+    const { direccion } = parse(ordenSchema, req.body)
+    await tx((c) => moverOrdenPaquete(c, intParam(req, 'paqueteId'), direccion))
     res.json({ ok: true })
   } catch (e) { next(e) }
 }
