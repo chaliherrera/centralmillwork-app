@@ -16,6 +16,7 @@
 // obra) con solo armar un DatosEtiqueta.
 
 import QRCode from 'qrcode'
+import { pdfEtiquetas } from './etiquetaPdf'
 
 export interface DatosEtiqueta {
   paqueteId: number
@@ -282,7 +283,6 @@ const CSS_VENTANA = `
 .volver button { font: 600 19px -apple-system, 'Helvetica Neue', Arial, sans-serif; width: 100%; max-width: 360px;
   padding: 18px; border: 0; border-radius: 14px; background: #fff; color: #1d1d1f; }
 .volver button.si { background: #0a6cdf; color: #fff; }
-.volver button.no { background: none; color: #6e6e73; font-size: 16px; font-weight: 500; padding: 12px; }
 @media screen { body { margin: 0; background: #f2f2f7; color: #1d1d1f; } }
 `
 
@@ -291,10 +291,12 @@ const CSS_VENTANA = `
  * Llamar DENTRO del toque. `alImprimir` recibe la huella de cada una para registrarla.
  *
  * Se imprime desde una ventana nueva CADA vez: Safari deja imprimir una sola vez por
- * pestaña y después bloquea ("This website has been blocked from automatically
- * printing"), y ni recargar ni "Allow" lo destraban (probado 2026-12-22, iOS 27).
- * Al cerrar el menú queda "Volver al despacho", que cierra la ventana. El iPad no avisa si
- * se imprimió o se canceló: se da por impresa salvo que se toque "No se imprimió".
+ * pestaña y después bloquea (probado 2026-12-22, iOS 27).
+ *
+ * La ventana muestra las etiquetas en un PDF 4×6 (ver etiquetaPdf.ts): así salen a hoja
+ * completa. Al cerrar el menú de impresión, tocar la etiqueta cierra la ventana y vuelve al
+ * despacho. Si el PDF no se puede armar, se imprime la página como antes (con los
+ * márgenes del iPad). El iPad no avisa si se imprimió o se canceló.
  */
 export function imprimirEtiquetas(
   lista: DatosEtiqueta[],
@@ -326,29 +328,60 @@ export function imprimirEtiquetas(
     alImprimir?.(registro)
     return
   }
-  const varias = lista.length > 1
+  div.remove()
+  w.document.open()
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Etiqueta</title>
+<style>${CSS_VENTANA}</style></head><body><div class="volver"><h1>Preparando ${lista.length > 1 ? 'etiquetas' : 'etiqueta'}…</h1></div></body></html>`)
+  w.document.close()
+
+  void (async () => {
+    try {
+      const pdf = await pdfEtiquetas([...div.querySelectorAll<HTMLElement>('.et')], ID, CSS, `${window.location.origin}/cerrar-etiqueta.html`)
+      if (w.closed) return
+      const url = URL.createObjectURL(pdf)
+      w.location.replace(url)
+      await pdfListo(w)
+      if (!w.closed) w.print()
+      alCerrar(w, () => { URL.revokeObjectURL(url); alImprimir?.(registro) })
+    } catch (err) {
+      console.error('Etiqueta a hoja completa: se imprime como página', err)
+      if (!w.closed) imprimirComoPagina(w, div, lista.length > 1, () => alImprimir?.(registro))
+    }
+  })()
+}
+
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Espera a que la ventana muestre el PDF (Safari no avisa: se mira cada 100 ms, tope 8 s). */
+async function pdfListo(w: Window) {
+  for (let i = 0; i < 80 && !w.closed; i++) {
+    await espera(100)
+    try {
+      if (w.location.href.startsWith('blob:') && w.document.readyState === 'complete') break
+    } catch { break } // el visor del navegador no deja mirar: ya cargó
+  }
+  await espera(700) // que el visor termine de dibujar
+}
+
+/** Avisa una sola vez cuando se cierra la ventana (tocando la etiqueta o con la X). */
+function alCerrar(w: Window, fn: () => void) {
+  const t = setInterval(() => { if (w.closed) { clearInterval(t); fn() } }, 300)
+}
+
+/** Respaldo: la etiqueta como página web (el iPad le agrega sus márgenes). */
+function imprimirComoPagina(w: Window, div: HTMLElement, varias: boolean, impresa: () => void) {
   w.document.open()
   // onclick="window.close()" va escrito en la ventana: cierra aunque el kiosko se haya recargado.
   w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Etiqueta</title>
 <style>${CSS}${CSS_VENTANA}</style></head><body>${div.outerHTML}
 <div class="volver"><h1>${varias ? 'Etiquetas enviadas' : 'Etiqueta enviada'}</h1>
-<button type="button" class="si" onclick="window.close()">Volver al despacho</button>
-<button type="button" class="no" onclick="window.close()">No se ${varias ? 'imprimieron' : 'imprimió'}</button></div></body></html>`)
+<button type="button" class="si" onclick="window.close()">Volver al despacho</button></div></body></html>`)
   w.document.close()
-  div.remove()
-  // Una sola vez: al volver, o al cerrar la ventana a mano. En captura, antes del onclick que la cierra.
-  let listo = false
-  const terminar = (impresa: boolean) => {
-    if (listo) return
-    listo = true
-    if (impresa) alImprimir?.(registro)
-  }
-  w.document.querySelector('.si')?.addEventListener('click', () => terminar(true), true)
-  w.document.querySelector('.no')?.addEventListener('click', () => terminar(false), true)
-  w.addEventListener('pagehide', () => terminar(true))
   w.focus()
   w.print()
+  alCerrar(w, impresa)
 }
 
 /** Una sola etiqueta. */

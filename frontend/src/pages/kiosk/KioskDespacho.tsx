@@ -110,7 +110,7 @@ export default function KioskDespacho() {
 
   return (
     <DespachoCtx.Provider value={d}>
-    <RegistrarImpresionCtx.Provider value={(r) => { shippingEtiquetas.registrar(r).then(refrescar).catch(() => null) }}>
+    <RegistrarImpresionCtx.Provider value={(r) => avisarImpresion(r, () => { shippingEtiquetas.registrar(r).then(refrescar).catch(() => null) })}>
     <div className="apple-ui min-h-[100dvh] bg-[#f2f2f7] flex flex-col" style={{ '--hdr': `${altoHeader}px` } as React.CSSProperties}>
       <header ref={headerRef} className="bg-white/80 backdrop-blur-xl backdrop-saturate-150 text-[#1d1d1f] border-b border-black/[0.08] px-3 sm:px-5 py-3 flex items-center gap-3 sticky top-0 z-30 pt-[max(0.75rem,env(safe-area-inset-top))]">
         <button onClick={() => nav('/kiosk/shipping')} className="p-2.5 rounded-full text-[#0a6cdf] hover:bg-black/5" aria-label="Volver">
@@ -1153,6 +1153,24 @@ type EstadoEtiqueta = { datos: DatosEtiqueta; impresa: boolean; cambios: string[
 function estadoEtiqueta(d: ShippingDespacho, item: ShippingItem, p: ShippingPaquete): EstadoEtiqueta {
   const datos = datosEtiqueta(d, item, p)
   return { datos, impresa: !!p.etiqueta_impresa_at, cambios: cambiosDesdeImpresion(p.etiqueta_datos as never, datos) }
+}
+
+/**
+ * Al volver de imprimir: aviso breve que se va solo, con "No se imprimió" por si se canceló.
+ * Si no se toca, a los 5 segundos la etiqueta queda registrada como impresa.
+ */
+function avisarImpresion(r: RegistroEtiquetas, registrar: () => void) {
+  const varias = r.length > 1
+  const reloj = setTimeout(registrar, 5000)
+  toast((t) => (
+    <span className="flex items-center gap-3">
+      {varias ? 'Etiquetas enviadas a imprimir' : 'Etiqueta enviada a imprimir'}
+      <button type="button" className="font-semibold text-white underline underline-offset-4 px-2 py-2 -my-1 whitespace-nowrap"
+        onClick={() => { clearTimeout(reloj); toast.dismiss(t.id) }}>
+        No se {varias ? 'imprimieron' : 'imprimió'}
+      </button>
+    </span>
+  ), { duration: 4700 })
 }
 
 /** Abre el menú de impresión (dentro del toque) y después registra lo impreso. */
