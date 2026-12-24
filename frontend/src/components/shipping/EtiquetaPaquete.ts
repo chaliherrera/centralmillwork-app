@@ -16,6 +16,7 @@
 // obra) con solo armar un DatosEtiqueta.
 
 import QRCode from 'qrcode'
+import { pdfEtiquetas } from './etiquetaPdf'
 
 export interface DatosEtiqueta {
   paqueteId: number
@@ -117,6 +118,13 @@ function qrSvg(texto: string): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${t} ${t}" shape-rendering="crispEdges"><rect width="${t}" height="${t}" fill="#fff"/><path d="${d}" fill="#000"/></svg>`
 }
 
+/** El ÍTEM es lo que más se tiene que ver de la etiqueta (Chali 2026-12-24). */
+const N_PT = 92
+const NOMBRE_MAX_PT = 40
+const LARGO_MAX_PT = 72
+/** El contenido nunca más grande que el nombre del ítem. */
+const CONTENIDO_MAX_PT = 30
+
 const CSS = `
 #${ID} { display: none; }
 @media print {
@@ -127,33 +135,37 @@ const CSS = `
   #${ID} .et { break-after: page; page-break-after: always; }
   #${ID} .et:last-child { break-after: auto; page-break-after: auto; }
 }
-#${ID} .et { box-sizing: border-box; width: 4in; height: 6in; padding: 0.16in 0.18in; overflow: hidden;
+#${ID} .et { box-sizing: border-box; width: 4in; height: 6in; padding: 0.125in; overflow: hidden;
   font-family: -apple-system, 'Helvetica Neue', Arial, sans-serif; color: #000; display: flex; flex-direction: column; }
 #${ID} .top { display: flex; justify-content: space-between; align-items: baseline; font-size: 9pt; font-weight: 700;
   letter-spacing: .06em; border-bottom: 2px solid #000; padding-bottom: 3pt; }
 #${ID} .k { font-size: 7.5pt; font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
-#${ID} .proy { margin-top: 6pt; }
-#${ID} .cod { font-size: 30pt; font-weight: 800; line-height: 1; }
-#${ID} .nom { font-size: 11pt; font-weight: 600; margin-top: 2pt; line-height: 1.15; }
-#${ID} .cli { font-size: 9pt; margin-top: 1pt; }
-#${ID} .dir { font-size: 9pt; margin-top: 5pt; line-height: 1.2; }
-#${ID} .item { margin-top: 8pt; border-top: 3px solid #000; padding-top: 5pt; display: flex; align-items: stretch; gap: 8pt; }
+#${ID} .proy { margin-top: 4pt; }
+#${ID} .cod { font-size: 21pt; font-weight: 800; line-height: 1; }
+#${ID} .nom { font-size: 10pt; font-weight: 600; margin-top: 1pt; line-height: 1.15; }
+#${ID} .cli { font-size: 8.5pt; margin-top: 0; }
+#${ID} .dir { font-size: 9pt; margin-top: 3pt; line-height: 1.2; }
+#${ID} .item { margin-top: 5pt; border-top: 3px solid #000; padding-top: 6pt; display: flex; align-items: stretch; gap: 10pt; }
 #${ID} .item .nbox { flex: none; display: flex; flex-direction: column; align-items: stretch; }
 #${ID} .item .lbl { display: block; white-space: nowrap; font-weight: 800; line-height: 1; letter-spacing: 0; }
 #${ID} .item .lbl span { display: inline-block; }
-#${ID} .item .n { font-size: 46pt; font-weight: 800; line-height: .95; white-space: nowrap; text-align: center; }
+#${ID} .item .n { font-size: ${N_PT}pt; font-weight: 800; line-height: .86; white-space: nowrap; text-align: center; }
 #${ID} .item .nn { flex: 1; min-width: 0; font-weight: 700; line-height: 1.1; overflow: hidden; display: flex; align-items: center; overflow-wrap: normal; word-break: normal; hyphens: none; }
-#${ID} .paq { margin-top: 6pt; border: 3px solid #000; border-radius: 6pt; text-align: center; padding: 4pt 0 6pt; }
-#${ID} .paq .v { font-size: 40pt; font-weight: 800; line-height: 1; }
+/* Ítem largo ("REC-101-A"): número a todo el ancho y el nombre abajo. */
+#${ID} .item.largo { flex-direction: column; gap: 3pt; }
+#${ID} .item.largo .n { text-align: left; }
+#${ID} .item.largo .nn { flex: none; }
+#${ID} .paq { margin-top: 4pt; border: 3px solid #000; border-radius: 6pt; text-align: center; padding: 2pt 0 3pt; }
+#${ID} .paq .v { font-size: 30pt; font-weight: 800; line-height: 1; }
 #${ID} .cont { margin-top: 5pt; flex: 1; min-height: 0; display: flex; flex-direction: column; }
 #${ID} .cont .t { flex: 1; min-height: 0; overflow: hidden; font-weight: 700; line-height: 1.1; margin-top: 2pt; overflow-wrap: normal; word-break: normal; hyphens: none; }
-#${ID} .pie { display: flex; align-items: stretch; border-top: 2px solid #000; padding-top: 4pt; gap: 8pt; height: 1.2in; box-sizing: content-box; }
+#${ID} .pie { display: flex; align-items: stretch; border-top: 2px solid #000; padding-top: 4pt; gap: 8pt; height: 1.1in; box-sizing: content-box; }
 #${ID} .pie .dat { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; font-weight: 800; }
 #${ID} .pie .dat > div { white-space: nowrap; line-height: 1; overflow: hidden; }
 #${ID} .pie .pc { font-family: ui-monospace, Menlo, monospace; height: 40%; }
 #${ID} .pie .q, #${ID} .pie .f { height: 26%; }
-#${ID} .qr { flex: none; width: 1.2in; height: 1.2in; }
-#${ID} .qr svg { width: 1.2in; height: 1.2in; display: block; }
+#${ID} .qr { flex: none; width: 1.1in; height: 1.1in; }
+#${ID} .qr svg { width: 1.1in; height: 1.1in; display: block; }
 `
 
 function html(e: DatosEtiqueta): string {
@@ -222,16 +234,20 @@ function ajustarEtiqueta(et: HTMLElement) {
   const n = et.querySelector<HTMLElement>('.item .n')
   if (nbox && lbl && span && n) {
     lbl.style.fontSize = '1pt'                      // que no ensanche la caja al medir
-    // Números largos o con letras ("REC-101-A"): el número se achica para no pasar
-    // del 45% del ancho, así no se come el resto de la etiqueta.
-    const maxAncho = et.clientWidth * 0.45
+    // Números largos o con letras ("REC-101-A"): si al lado no queda lugar para el
+    // nombre, el número va a todo el ancho y el nombre pasa abajo.
+    const item = et.querySelector<HTMLElement>('.item')!
     const anchoN = nbox.getBoundingClientRect().width
-    if (anchoN > maxAncho) n.style.fontSize = `${46 * maxAncho / anchoN}pt`
+    if (anchoN > item.clientWidth * 0.6) {
+      item.classList.add('largo')
+      nbox.style.alignSelf = 'flex-start'
+      if (anchoN > item.clientWidth) n.style.fontSize = `${Math.min(LARGO_MAX_PT, N_PT * 0.99 * item.clientWidth / anchoN)}pt`
+    }
     const ancho = nbox.getBoundingClientRect().width // = ancho del número
     lbl.style.fontSize = '20pt'
     const w = span.getBoundingClientRect().width
-    // ITEM = ancho exacto del número (tope 26 pt para números muy anchos).
-    if (w) lbl.style.fontSize = `${Math.min(20 * ancho / w, 26)}pt`
+    // ITEM = ancho exacto del número (tope 34 pt para números muy anchos).
+    if (w) lbl.style.fontSize = `${Math.min(20 * ancho / w, 34)}pt`
   }
   // Nombre del ítem: todo el espacio a la derecha del número.
   // El alto queda FIJO al del recuadro del número: si no, la caja crece con el texto,
@@ -240,13 +256,14 @@ function ajustarEtiqueta(et: HTMLElement) {
   // Las palabras no se parten: si una no entra a lo ancho, se achica la letra.
   const nn = et.querySelector<HTMLElement>('.nn')
   if (nn) {
-    const alto = nbox ? nbox.getBoundingClientRect().height : 0
+    const largo = !!nn.closest('.largo')
+    const alto = largo ? 32 * 96 / 72 : nbox ? nbox.getBoundingClientRect().height : 0
     if (alto) { nn.style.height = `${alto}px`; nn.style.maxHeight = `${alto}px` }
-    ajustar(nn, 8, 34)   // tope 34 pt (pedido de Chali 21-12): nunca más grande que esto
+    ajustar(nn, 8, NOMBRE_MAX_PT)
   }
   // Contenido: la mayor parte del espacio debajo de PACKAGE.
   const t = et.querySelector<HTMLElement>('.cont .t')
-  if (t) ajustar(t, 10, 120)
+  if (t) ajustar(t, 8, CONTENIDO_MAX_PT)
   // Código, cantidad y fecha: el espacio a la izquierda del QR.
   et.querySelectorAll<HTMLElement>('.pie .dat > div').forEach((c) => llenarLinea(c, 72))
   // Red de seguridad: si algo igual se pasa del alto de la etiqueta, achicar nombre
@@ -266,7 +283,6 @@ const CSS_VENTANA = `
 .volver button { font: 600 19px -apple-system, 'Helvetica Neue', Arial, sans-serif; width: 100%; max-width: 360px;
   padding: 18px; border: 0; border-radius: 14px; background: #fff; color: #1d1d1f; }
 .volver button.si { background: #0a6cdf; color: #fff; }
-.volver button.no { background: none; color: #6e6e73; font-size: 16px; font-weight: 500; padding: 12px; }
 @media screen { body { margin: 0; background: #f2f2f7; color: #1d1d1f; } }
 `
 
@@ -275,10 +291,12 @@ const CSS_VENTANA = `
  * Llamar DENTRO del toque. `alImprimir` recibe la huella de cada una para registrarla.
  *
  * Se imprime desde una ventana nueva CADA vez: Safari deja imprimir una sola vez por
- * pestaña y después bloquea ("This website has been blocked from automatically
- * printing"), y ni recargar ni "Allow" lo destraban (probado 2026-12-22, iOS 27).
- * Al cerrar el menú queda "Volver al despacho", que cierra la ventana. El iPad no avisa si
- * se imprimió o se canceló: se da por impresa salvo que se toque "No se imprimió".
+ * pestaña y después bloquea (probado 2026-12-22, iOS 27).
+ *
+ * La ventana muestra las etiquetas en un PDF 4×6 (ver etiquetaPdf.ts): así salen a hoja
+ * completa. Al cerrar el menú de impresión, tocar la etiqueta cierra la ventana y vuelve al
+ * despacho. Si el PDF no se puede armar, se imprime la página como antes (con los
+ * márgenes del iPad). El iPad no avisa si se imprimió o se canceló.
  */
 export function imprimirEtiquetas(
   lista: DatosEtiqueta[],
@@ -310,29 +328,60 @@ export function imprimirEtiquetas(
     alImprimir?.(registro)
     return
   }
-  const varias = lista.length > 1
+  div.remove()
+  w.document.open()
+  w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1"><title>Etiqueta</title>
+<style>${CSS_VENTANA}</style></head><body><div class="volver"><h1>Preparando ${lista.length > 1 ? 'etiquetas' : 'etiqueta'}…</h1></div></body></html>`)
+  w.document.close()
+
+  void (async () => {
+    try {
+      const pdf = await pdfEtiquetas([...div.querySelectorAll<HTMLElement>('.et')], ID, CSS, `${window.location.origin}/cerrar-etiqueta.html`)
+      if (w.closed) return
+      const url = URL.createObjectURL(pdf)
+      w.location.replace(url)
+      await pdfListo(w)
+      if (!w.closed) w.print()
+      alCerrar(w, () => { URL.revokeObjectURL(url); alImprimir?.(registro) })
+    } catch (err) {
+      console.error('Etiqueta a hoja completa: se imprime como página', err)
+      if (!w.closed) imprimirComoPagina(w, div, lista.length > 1, () => alImprimir?.(registro))
+    }
+  })()
+}
+
+const espera = (ms: number) => new Promise((r) => setTimeout(r, ms))
+
+/** Espera a que la ventana muestre el PDF (Safari no avisa: se mira cada 100 ms, tope 8 s). */
+async function pdfListo(w: Window) {
+  for (let i = 0; i < 80 && !w.closed; i++) {
+    await espera(100)
+    try {
+      if (w.location.href.startsWith('blob:') && w.document.readyState === 'complete') break
+    } catch { break } // el visor del navegador no deja mirar: ya cargó
+  }
+  await espera(700) // que el visor termine de dibujar
+}
+
+/** Avisa una sola vez cuando se cierra la ventana (tocando la etiqueta o con la X). */
+function alCerrar(w: Window, fn: () => void) {
+  const t = setInterval(() => { if (w.closed) { clearInterval(t); fn() } }, 300)
+}
+
+/** Respaldo: la etiqueta como página web (el iPad le agrega sus márgenes). */
+function imprimirComoPagina(w: Window, div: HTMLElement, varias: boolean, impresa: () => void) {
   w.document.open()
   // onclick="window.close()" va escrito en la ventana: cierra aunque el kiosko se haya recargado.
   w.document.write(`<!doctype html><html lang="es"><head><meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1"><title>Etiqueta</title>
 <style>${CSS}${CSS_VENTANA}</style></head><body>${div.outerHTML}
 <div class="volver"><h1>${varias ? 'Etiquetas enviadas' : 'Etiqueta enviada'}</h1>
-<button type="button" class="si" onclick="window.close()">Volver al despacho</button>
-<button type="button" class="no" onclick="window.close()">No se ${varias ? 'imprimieron' : 'imprimió'}</button></div></body></html>`)
+<button type="button" class="si" onclick="window.close()">Volver al despacho</button></div></body></html>`)
   w.document.close()
-  div.remove()
-  // Una sola vez: al volver, o al cerrar la ventana a mano. En captura, antes del onclick que la cierra.
-  let listo = false
-  const terminar = (impresa: boolean) => {
-    if (listo) return
-    listo = true
-    if (impresa) alImprimir?.(registro)
-  }
-  w.document.querySelector('.si')?.addEventListener('click', () => terminar(true), true)
-  w.document.querySelector('.no')?.addEventListener('click', () => terminar(false), true)
-  w.addEventListener('pagehide', () => terminar(true))
   w.focus()
   w.print()
+  alCerrar(w, impresa)
 }
 
 /** Una sola etiqueta. */
